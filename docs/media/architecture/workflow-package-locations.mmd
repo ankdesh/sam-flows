@@ -1,0 +1,26 @@
+%% Package map for the Bedrock workflow tutorial, 2026-11-28.
+%% Sources: sam-flows/package.json, harness.product.json, profiles/*/package.json,
+%% the fork workspace manifests and pack.mjs, and the verified consumer package-lock.json.
+flowchart TB
+    accTitle: Where the workflow packages live
+    accDescr: The workspace contains sam-flows and ankdesh-dsh-sync. Product folders provide workflow code and three local profile bundles. Fork packages are built into archives and installed under node_modules in the tutorial consumer.
+
+    repo["<b>Workspace</b><br/>~/explore/dsh-ankdesh/"]
+    product["<b>sam-flows/</b><br/>Workflow application source"]
+    fork["<b>ankdesh-dsh-sync/</b><br/>dsh fork source"]
+    repo --> product
+    repo --> fork
+
+    product --> code["<b>src/</b> — one TypeScript application<br/>contracts/ · types and validation<br/>core/ · resolver and runner<br/>host/ · Cordis, drafts and SQLite<br/>plugins/ · chat tools and executors<br/><br/><b>profiles/</b> — local bundle packages<br/>author/ · workflow-author-profile<br/>runner/ · workflow-runner-profile<br/>model/ · workflow-model-profile<br/><br/><b>schemas/</b> — workflow, executor and event schemas"]
+    fork --> packages["<b>Installed package names under @ankdesh/</b><br/>apps/cli/ · dsh<br/>packages/bundle/base/ · dsh-base<br/>packages/bundle/web-app/ · dsh-web-app<br/>packages/bundle/web-runtime/ · ankdesh-web-runtime<br/><br/>vendor/cordis/ · cordis<br/>packages/core/tools/ · dsh-tools<br/>tools/product-tools/ · ankdesh-product-tools<br/><br/>packages/llm/llm/ · dsh-llm<br/>packages/llm/llm-pi-ai/ · dsh-llm-pi-ai"]
+
+    code -. "copied and built" .-> installed
+    packages -. "packed and installed" .-> installed
+    installed["<b>Tutorial install</b><br/>sam-flows/.workflow-state/consumer/product/<br/><br/>lib/ · compiled workflow code<br/>profiles/ · local bundle packages<br/>node_modules/@ankdesh/ · installed dsh packages<br/>node_modules/@earendil-works/pi-ai · provider adapter<br/>node_modules/@aws-sdk/client-bedrock-runtime · AWS client"]
+
+    classDef root fill:#dbe9f6,color:#122c43,stroke:#527591,stroke-width:1.6px
+    classDef branch fill:#e5f2ee,color:#132e30,stroke:#56897c,stroke-width:1.3px
+    classDef detail fill:#ffffff,color:#162637,stroke:#a7bbc5,stroke-width:1px
+    class repo,installed root
+    class product,fork branch
+    class code,packages detail

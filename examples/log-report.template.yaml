@@ -1,0 +1,21 @@
+schemaVersion: 1
+kind: template
+id: log-report
+info:
+  description: Preview a synthetic log and format a report.
+  tags: [log-analysis]
+hyperparameters:
+  previewLimit: {type: integer, default: 2}
+workflow:
+  - id: sample
+    executor: {id: text.sample, version: "1.0.0"}
+    hyperparameters:
+      limit: {workflowHyperparameter: previewLimit}
+    inputs:
+      lines: {value: ["INFO start", "WARN retry", "INFO ready"]}
+  - id: report
+    executor: {id: text.report, version: "1.0.0"}
+    resolve: true
+    hyperparameters: {}
+    inputs:
+      lines: {fromOperation: sample, pointer: /lines}

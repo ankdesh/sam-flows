@@ -1,0 +1,31 @@
+schemaVersion: 1
+kind: resolved
+id: log-report
+info:
+  description: Preview a synthetic log and format a report.
+  tags:
+    - log-analysis
+sourceTemplateDigest: sha256:82292baab73fda7c55d5e16061939d212dbb2837ddb0e5e306c0458b328a8265
+workflow:
+  - id: sample
+    executor:
+      id: text.sample
+      version: 1.0.0
+    inputs:
+      lines:
+        value:
+          - INFO start
+          - WARN retry
+          - INFO ready
+    hyperparameters:
+      limit: 2
+  - id: report
+    executor:
+      id: text.report
+      version: 1.0.0
+    inputs:
+      lines:
+        fromOperation: sample
+        pointer: /lines
+    hyperparameters:
+      title: Log preview

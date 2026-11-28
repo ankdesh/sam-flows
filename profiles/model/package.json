@@ -1,0 +1,8 @@
+{
+  "name": "workflow-model-profile",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {"./package.json":"./package.json"},
+  "dsh": {"bundle":{"patch":"./cordis.patch.yml"}},
+  "dependencies": {"@ankdesh/dsh-base":"0.2.2-ankdesh.0"}
+}

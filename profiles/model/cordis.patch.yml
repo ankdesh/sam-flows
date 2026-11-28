@@ -1,0 +1,3 @@
+- insert:
+    - id: workflow-model
+      name: './model.mjs'

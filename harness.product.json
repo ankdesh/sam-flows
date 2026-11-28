@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "defaultProfile": "workflow-author",
+  "profiles": {
+    "workflow-author": {
+      "bundles": [
+        "@ankdesh/dsh-base",
+        "@ankdesh/dsh-web-app",
+        "workflow-author-profile",
+        "workflow-model-profile"
+      ],
+      "localBundles": [
+        "profiles/author",
+        "profiles/model"
+      ],
+      "patchReload": "startup"
+    },
+    "workflow-runner": {
+      "bundles": [
+        "workflow-runner-profile"
+      ],
+      "localBundles": [
+        "profiles/runner"
+      ],
+      "patchReload": "startup"
+    },
+    "workflow-runner-ai": {
+      "bundles": [
+        "@ankdesh/dsh-base",
+        "workflow-runner-profile",
+        "workflow-model-profile"
+      ],
+      "localBundles": [
+        "profiles/runner",
+        "profiles/model"
+      ],
+      "patchReload": "startup"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "sam-flows",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24.9.0"},
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test --test-isolation=none test/*.test.mjs"
+  },
+  "dependencies": {"ajv":"8.20.0","yaml":"2.9.0"},
+  "devDependencies": {"@types/node":"24.13.3","typescript":"6.0.3"}
+}

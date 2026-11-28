@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ]
+    },
+    "hyperparameterSchema": {
+      "type": "object"
+    },
+    "inputSchema": {
+      "type": "object"
+    },
+    "outputSchema": {
+      "type": "object"
+    },
+    "hasResolver": {
+      "type": "boolean"
+    },
+    "resolverUsesModel": {
+      "type": "boolean"
+    },
+    "executionUsesModel": {
+      "type": "boolean"
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300000
+    },
+    "retrySafe": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "identity",
+    "hyperparameterSchema",
+    "inputSchema",
+    "outputSchema",
+    "hasResolver",
+    "resolverUsesModel",
+    "executionUsesModel",
+    "timeoutMs",
+    "retrySafe"
+  ]
+}

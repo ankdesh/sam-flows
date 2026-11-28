@@ -1,0 +1,11 @@
+- insert:
+    - id: workflow-service
+      name: './service.mjs'
+    - id: workflow-sample
+      name: './sample.mjs'
+    - id: workflow-report
+      name: './report.mjs'
+    - id: workflow-installed
+      name: './installed.mjs'
+    - id: workflow-authoring
+      name: './author.mjs'

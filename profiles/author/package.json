@@ -1,0 +1,12 @@
+{
+  "name": "workflow-author-profile",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {"./package.json":"./package.json"},
+  "dsh": {"bundle":{"patch":"./cordis.patch.yml"}},
+  "dependencies": {
+    "@ankdesh/dsh":"0.2.2-ankdesh.0",
+    "@ankdesh/dsh-base":"0.2.2-ankdesh.0",
+    "@ankdesh/dsh-web-app":"0.2.2-ankdesh.0"
+  }
+}
