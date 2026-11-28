@@ -1,0 +1,6 @@
+{
+  "id": "model-text",
+  "runtime": "node",
+  "entry": "main.mjs",
+  "model": true
+}

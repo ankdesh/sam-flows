@@ -1,0 +1,63 @@
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "result"
+        },
+        "status": {
+          "const": "succeeded"
+        },
+        "outputs": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "status",
+        "outputs"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "result"
+        },
+        "status": {
+          "enum": [
+            "failed",
+            "interrupted",
+            "cancelled"
+          ]
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "type",
+        "status",
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

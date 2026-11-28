@@ -1,0 +1,5 @@
+{
+  "id": "report-renderer",
+  "runtime": "node",
+  "entry": "build/main.mjs"
+}

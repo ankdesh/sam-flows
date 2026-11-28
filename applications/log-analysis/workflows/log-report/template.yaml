@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 2,
+  "kind": "template",
+  "id": "log-report",
+  "info": {
+    "description": "Log report"
+  },
+  "entry": "open",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "additionalProperties": false
+  },
+  "workflow": [
+    {
+      "id": "open",
+      "operation": "open-log",
+      "inputs": {
+        "file": {
+          "workflowInput": "/file"
+        }
+      },
+      "transitions": [
+        {
+          "to": "parse",
+          "inputs": {
+            "file": {
+              "output": "/file"
+            },
+            "format": {
+              "value": "primary"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "parse",
+      "operation": "parse-log",
+      "hyperparameters": {
+        "limit": 1000
+      },
+      "transitions": [
+        {
+          "to": "metrics",
+          "inputs": {
+            "file": {
+              "item": "/file"
+            },
+            "group": {
+              "item": "/group"
+            },
+            "batch": {
+              "output": "/batch"
+            },
+            "retry": {
+              "output": "/retry"
+            }
+          },
+          "each": "/groups"
+        }
+      ]
+    },
+    {
+      "id": "metrics",
+      "operation": "calculate-metrics",
+      "transitions": [
+        {
+          "to": "report",
+          "inputs": {
+            "success": {
+              "output": ""
+            }
+          },
+          "when": {
+            "pointer": "/group",
+            "equals": "success"
+          },
+          "joinKey": {
+            "input": "/batch"
+          }
+        },
+        {
+          "to": "report",
+          "inputs": {
+            "failure": {
+              "output": ""
+            }
+          },
+          "when": {
+            "pointer": "/group",
+            "equals": "failure"
+          },
+          "joinKey": {
+            "input": "/batch"
+          }
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "operation": "build-report",
+      "hyperparameters": {
+        "template": "report.md"
+      },
+      "join": {
+        "required": [
+          "success",
+          "failure"
+        ]
+      },
+      "transitions": [
+        {
+          "to": "check",
+          "inputs": {
+            "text": {
+              "output": "/text"
+            },
+            "retry": {
+              "output": "/retry"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "operation": "check-report",
+      "transitions": [
+        {
+          "to": "parse",
+          "inputs": {
+            "file": {
+              "workflowInput": "/file"
+            },
+            "format": {
+              "value": "alternate"
+            }
+          },
+          "when": {
+            "pointer": "/retry",
+            "equals": true
+          }
+        },
+        {
+          "to": "save",
+          "inputs": {
+            "text": {
+              "output": "/text"
+            }
+          },
+          "otherwise": true
+        }
+      ]
+    },
+    {
+      "id": "save",
+      "operation": "save-report"
+    }
+  ]
+}

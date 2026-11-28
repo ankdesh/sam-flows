@@ -1,0 +1,5 @@
+{
+  "id": "python-parser",
+  "runtime": "python",
+  "entry": "main.py"
+}

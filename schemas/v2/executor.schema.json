@@ -1,0 +1,43 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+    },
+    "runtime": {
+      "enum": [
+        "python",
+        "node",
+        "native"
+      ]
+    },
+    "entry": {
+      "type": "string",
+      "minLength": 1
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "model": {
+      "type": "boolean"
+    },
+    "arguments": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^/"
+      }
+    }
+  },
+  "required": [
+    "id",
+    "runtime",
+    "entry"
+  ],
+  "additionalProperties": false
+}

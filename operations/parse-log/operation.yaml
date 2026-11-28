@@ -1,0 +1,101 @@
+{
+  "id": "parse-log",
+  "executor": "python-parser",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string"
+      },
+      "format": {
+        "enum": [
+          "primary",
+          "alternate"
+        ]
+      }
+    },
+    "required": [
+      "file",
+      "format"
+    ],
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "groups": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "group": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "group",
+            "file"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "batch": {
+        "type": "string"
+      },
+      "retry": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "groups",
+      "batch",
+      "retry"
+    ],
+    "additionalProperties": false
+  },
+  "hyperparameters": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "required": [
+      "limit"
+    ],
+    "additionalProperties": false
+  },
+  "derivedParameters": {
+    "type": "object",
+    "properties": {
+      "program": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "python-program"
+          },
+          "path": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "path",
+          "digest"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "timeoutMs": 60000,
+  "retrySafe": true
+}

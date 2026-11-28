@@ -1,0 +1,59 @@
+{
+  "id": "format-preview",
+  "executor": "report-renderer",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "title",
+      "lines"
+    ],
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "retry": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "text",
+      "retry"
+    ],
+    "additionalProperties": false
+  },
+  "hyperparameters": {
+    "type": "object",
+    "properties": {
+      "template": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "template"
+    ],
+    "additionalProperties": false
+  },
+  "derivedParameters": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "timeoutMs": 5000,
+  "retrySafe": true
+}

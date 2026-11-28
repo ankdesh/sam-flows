@@ -1,0 +1,5 @@
+{
+  "id": "input-file",
+  "runtime": "node",
+  "entry": "main.mjs"
+}

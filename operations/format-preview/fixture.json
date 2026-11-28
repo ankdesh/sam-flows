@@ -1,0 +1,5 @@
+{
+  "hyperparameters": { "template": "preview.md" },
+  "inputs": { "title": "Log preview", "lines": ["INFO start", "WARN retry"] },
+  "outputs": { "text": "Log preview\nINFO start\nWARN retry\n", "retry": false }
+}

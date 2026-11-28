@@ -1,1 +1,1 @@
-export { apply, inject } from '../../lib/plugins/author.js'
+export { apply, inject } from '../../lib/orchestrators/dsh/author.js'

@@ -23,7 +23,7 @@ for (const entry of release.packages) {
   assert.equal('sha512-' + digest(bytes, 'sha512', 'base64'), entry.integrity, entry.name)
 }
 mkdirSync(output)
-for (const name of ['package.json', 'package-lock.json', 'tsconfig.json', 'harness.product.json', 'src', 'profiles', 'schemas', 'scripts', 'examples', 'test']) {
+for (const name of ['package.json', 'package-lock.json', 'tsconfig.json', 'harness.product.json', 'src', 'profiles', 'schemas', 'scripts', 'examples', 'applications', 'operations', 'executors', 'python', 'test']) {
   cpSync(join(root, name), join(output, name), { recursive: true })
 }
 const registry = await archiveRegistry(release, join(archives, 'packages'))

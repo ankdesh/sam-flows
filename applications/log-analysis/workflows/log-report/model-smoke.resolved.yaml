@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 2,
+  "kind": "resolved",
+  "id": "model-smoke",
+  "info": {
+    "description": "Model smoke"
+  },
+  "entry": "model",
+  "inputs": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "workflow": [
+    {
+      "id": "model",
+      "operation": "summarize-text",
+      "inputs": {
+        "prompt": {
+          "value": "Reply with a short greeting."
+        }
+      }
+    }
+  ]
+}

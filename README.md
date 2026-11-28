@@ -1,65 +1,61 @@
 # sam-flows
 
-The runner executes versioned YAML using Cordis executor plugins. The author profile uses dsh chat to draft workflows and executor source. The operator reviews and accepts an exact draft.
+sam-flows runs workflows with dsh or standalone Python. An application owns its workflow files. Each step names an operation. Each operation points to one executor. Several operations can share one executor.
 
-## Requirements and setup
+See the [terminology guide](docs/TERMINOLOGY.md) and [directory diagram](docs/media/architecture/workflow-package-locations.png) ([Mermaid source](docs/media/architecture/workflow-package-locations.mmd)).
 
-Use Node 24.9 or newer on Linux x64 with glibc. Install Git, npm, tar, and util-linux `flock`. These commands expect a built fork checkout in the sibling directory `ankdesh-dsh-sync`. See `examples/flow-package-smoke/README.md` in that checkout for build prerequisites.
+## Build and test
 
-From this directory:
+Use Linux, Node 24.9 or newer, Python 3.12 or newer, a C compiler, and `flock`. Python needs PyYAML and jsonschema. Install the `models` extra for native Bedrock and OpenAI access.
 
 ```sh
 npm ci
 npm test
+python3 -m pip install -e './python[models]'
+npm run test:conformance
+```
 
+## Run the log workflow
+
+Use the resolved YAML and one JSON file of workflow inputs. These commands use the same workflow, operation manifests, and executor files.
+
+```sh
+flow_dir=applications/log-analysis/workflows/log-report
+node scripts/workflow-v2.mjs run "$flow_dir/resolved.yaml" --inputs "$flow_dir/normal.inputs.json"
+PYTHONPATH=python python3 -m sam_flows run "$flow_dir/resolved.yaml" --inputs "$flow_dir/alternate.inputs.json"
+```
+
+The workflow parses the log, runs the metrics binary once per group, and joins the two results by batch key. The alternate fixture takes a back edge and parses the file again. The saved report path is in the output of the last step execution.
+
+Use `serve` to process queued runs. Submit runs with `run --queue` while the scheduler is active. Use `status RUN` for the current state and `events RUN` for its history. Use `resume RUN` after a restart. To retry an interrupted execution that permits retry, use `retry RUN --execution ID --acknowledge`. Use `cancel RUN` to stop a run or `abandon RUN` to close an interrupted run.
+
+Each host has its own default v2 state directory. Use `WORKFLOW_STATE` to select a directory for a host. Use one scheduler for that directory. Use `WORKFLOW_CATALOG` to point to another directory with `operations` and `executors`. Set `WORKFLOW_ROOT` to the shared checkout if you run an installed Python CLI outside the checkout.
+
+## Define a workflow
+
+Start with the example template. Resolve it with the dsh runner. Pass settings in a JSON object keyed by step ID with `--values`. Give model resolvers their preparation data with `--context`. Resolved YAML holds hyperparameter values and derived parameter values. It can refer to a saved program beside the YAML. Keep those files together when you move a resolved workflow.
+
+A transition uses `to` and named `inputs`. A binding can supply a literal or a JSON Pointer into the workflow input, current step input, current output, or current fan-out item. A transition can use `when` to match an output value or `otherwise` to run when other transitions do not match. Use `each` to send every array item to a separate step execution. Use `joinKey` with a target step that declares `join.required`.
+
+Set execution limits under `hyperparameters.limits`. Set `run` for the whole run and `operations` for operation overrides. Use `-1` to disable a limit. The defaults are 10,000 per run and 1,000 per operation. Retries use the execution that already exists.
+
+## Use dsh Web and model access
+
+Build a verified dsh installation from the pinned fork archives:
+
+```sh
 release_dir="$PWD/.workflow-state/consumer"
 mkdir -p "$release_dir"
 node scripts/pack-fork.mjs ../ankdesh-dsh-sync "$release_dir/archives"
 node scripts/verify-archives.mjs "$release_dir/archives" "$release_dir/product" ../ankdesh-dsh-sync
 cd "$release_dir/product"
+node scripts/smoke-dsh.mjs
 ```
 
-The installer checks the fork commit, archive checksums, and package lock integrity. It uses the fork's stock CLI package set so the Web and runner profiles can use the same install. The install script pins the external LibreOffice dependency to its original public package because the fork packer rescopes its name. Use a new `release_dir` for another clean install.
+Start Web chat with `node scripts/launch.mjs workflow-author --host 127.0.0.1 --no-open`. Ask it to list operations and stage a workflow, operation, or executor draft. Use the reported draft ID, digest, and revision with `workflow-runner accept-draft`. Use `workflow-runner-ai` for a command that needs a model. Both hosts read `WORKFLOW_MODEL_PROVIDER` and `WORKFLOW_MODEL_NAME`. Configure provider credentials in the host.
 
-## Run the example
+See the [Bedrock tutorial](docs/tutorial-bedrock-workflow.md) for a complete example.
 
-```sh
-node scripts/launch.mjs workflow-runner validate examples/log-report.template.yaml
-node scripts/launch.mjs workflow-runner resolve examples/log-report.template.yaml --output /tmp/log-report.resolved.yaml
-node scripts/launch.mjs workflow-runner run /tmp/log-report.resolved.yaml
-```
+## Open v1 data
 
-The run returns JSON with `status: "succeeded"`. Its report starts with `Log preview` and contains the first two lines of the sample. Use `status RUN_ID` and `events RUN_ID` to inspect a run. Add `--queue` to `run` to admit a resolved workflow without dispatching it.
-
-## Draft in chat
-
-```sh
-node scripts/launch.mjs workflow-author --host 127.0.0.1 --no-open
-```
-
-Open the URL printed by dsh and configure a model in dsh. Ask the assistant to list the executor contracts, draft a workflow, validate it, and stage it. Use the draft ID, digest, and revision from chat:
-
-```sh
-node scripts/launch.mjs workflow-runner accept-draft DRAFT_ID --digest DIGEST --revision REVISION
-```
-
-The receipt includes the saved path. For an executor draft, review the source and run `node --check executor.mjs` and `node --test fixture.test.mjs` from the accepted directory. Set `WORKFLOW_EXECUTORS` to a JSON array of entries such as `[{"executor":{"id":"text.count","version":"1.0.0"},"digest":"sha256:..."}]`. Launch the runner again. Check `catalog` for the exact ID and version. Restart the author profile with the same setting to make the new executor available in chat.
-
-Set `WORKFLOW_WORKSPACE`, `WORKFLOW_STATE`, and `WORKFLOW_DSH_HOME` to share one workspace or choose separate environments. Defaults are under `.workflow-state/` in the current directory. If you move the installed product and keep the same dsh home, launch once with `WORKFLOW_REFRESH_PROFILE=1` to refresh the managed profile links.
-
-## AI during resolution or execution
-
-Set `WORKFLOW_MODEL_PROVIDER` and `WORKFLOW_MODEL_NAME` to an available dsh route and model. Use `workflow-runner-ai` to enable the sample AI plugins. The author profile sees the same contracts when launched with those settings.
-
-- `text.ai-title@1.0.0` can fill a missing title during resolution. Its executor uses the stored title and input lines.
-- `text.ai-summary@1.0.0` needs a literal title and uses a model when the operation executes.
-
-Use the dsh provider configuration for credentials. Run `node scripts/smoke-dsh.mjs` inside the verified install to exercise the packaged authoring path against a scripted local provider.
-
-## Recover a run
-
-Use `resume RUN_ID` after a restart. A queued operation can continue. A claimed operation without a committed outcome appears as interrupted. Inspect it with `status` and `events`. Use `retry RUN_ID --acknowledge` only if the catalog marks the current executor retry-safe. The retry keeps the operation key and gets a new attempt ID. Use `abandon RUN_ID` to close an interrupted run. Use `cancel RUN_ID` to request a stop of a queued or active run.
-
-See the [architecture plan](docs/01-architecture-and-yaml.md), [execution plan](docs/02-events-and-execution.md), and [authoring plan](docs/03-authoring-and-delivery.md).
-
-The [Bedrock and dsh Web tutorial](docs/tutorial-bedrock-workflow.md) shows a complete draft-to-run example with screenshots.
+Use the v1 checkout at commit `e4b10bd` to work with v1 YAML and saved runs. The v2 runner reports a version diagnostic for v1 YAML. The [v1 architecture](docs/01-architecture-and-yaml.md), [v1 event contract](docs/02-events-and-execution.md), and [v1 authoring plan](docs/03-authoring-and-delivery.md) describe that checkout.

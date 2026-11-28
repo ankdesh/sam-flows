@@ -1,0 +1,8 @@
+{
+  "hyperparameters": { "template": "report.md" },
+  "inputs": {
+    "success": { "count": 2, "averageMs": 20, "retry": true, "group": "success" },
+    "failure": { "count": 1, "averageMs": 50, "retry": true, "group": "failure" }
+  },
+  "outputs": { "text": "# Log report\n\nSuccessful requests: 2 (average 20 ms)\nFailed requests: 1 (average 50 ms)\n", "retry": true }
+}

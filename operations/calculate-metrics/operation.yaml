@@ -1,0 +1,69 @@
+{
+  "id": "calculate-metrics",
+  "executor": "native-metrics",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "type": "string"
+      },
+      "group": {
+        "enum": [
+          "success",
+          "failure"
+        ]
+      },
+      "batch": {
+        "type": "string"
+      },
+      "retry": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "file",
+      "group",
+      "batch",
+      "retry"
+    ],
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer"
+      },
+      "averageMs": {
+        "type": "number"
+      },
+      "retry": {
+        "type": "boolean"
+      },
+      "group": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "count",
+      "averageMs",
+      "retry",
+      "group"
+    ],
+    "additionalProperties": false
+  },
+  "hyperparameters": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "derivedParameters": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "timeoutMs": 5000,
+  "retrySafe": true
+}

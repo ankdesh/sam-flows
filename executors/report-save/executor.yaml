@@ -1,0 +1,5 @@
+{
+  "id": "report-save",
+  "runtime": "node",
+  "entry": "build/main.mjs"
+}

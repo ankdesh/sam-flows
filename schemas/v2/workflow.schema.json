@@ -1,0 +1,372 @@
+{
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "kind": {
+      "enum": [
+        "template",
+        "resolved"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+    },
+    "info": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "entry": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+    },
+    "inputs": {
+      "type": "object"
+    },
+    "hyperparameters": {
+      "type": "object",
+      "properties": {
+        "limits": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "integer",
+              "minimum": -1,
+              "not": {
+                "const": 0
+              }
+            },
+            "operations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": -1,
+                "not": {
+                  "const": 0
+                }
+              }
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "workflow": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+          },
+          "operation": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+          },
+          "hyperparameters": {
+            "type": "object"
+          },
+          "derivedParameters": {
+            "type": "object"
+          },
+          "inputs": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "value": {}
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "workflowInput": {
+                      "type": "string",
+                      "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                    }
+                  },
+                  "required": [
+                    "workflowInput"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "input": {
+                      "type": "string",
+                      "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                    }
+                  },
+                  "required": [
+                    "input"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "output": {
+                      "type": "string",
+                      "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                    }
+                  },
+                  "required": [
+                    "output"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                    }
+                  },
+                  "required": [
+                    "item"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "transitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+                },
+                "when": {
+                  "type": "object",
+                  "properties": {
+                    "pointer": {
+                      "type": "string",
+                      "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                    },
+                    "equals": {}
+                  },
+                  "required": [
+                    "pointer",
+                    "equals"
+                  ],
+                  "additionalProperties": false
+                },
+                "otherwise": {
+                  "type": "boolean"
+                },
+                "each": {
+                  "type": "string",
+                  "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                },
+                "inputs": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "value": {}
+                        },
+                        "required": [
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "workflowInput": {
+                            "type": "string",
+                            "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                          }
+                        },
+                        "required": [
+                          "workflowInput"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "input": {
+                            "type": "string",
+                            "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                          }
+                        },
+                        "required": [
+                          "input"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "output": {
+                            "type": "string",
+                            "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                          }
+                        },
+                        "required": [
+                          "output"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "item": {
+                            "type": "string",
+                            "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                          }
+                        },
+                        "required": [
+                          "item"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "joinKey": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "value": {}
+                      },
+                      "required": [
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "workflowInput": {
+                          "type": "string",
+                          "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                        }
+                      },
+                      "required": [
+                        "workflowInput"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "input": {
+                          "type": "string",
+                          "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                        }
+                      },
+                      "required": [
+                        "input"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "output": {
+                          "type": "string",
+                          "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                        }
+                      },
+                      "required": [
+                        "output"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": "string",
+                          "pattern": "^(?:/(?:[^~]|~[01])*)*$"
+                        }
+                      },
+                      "required": [
+                        "item"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "to",
+                "inputs"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "join": {
+            "type": "object",
+            "properties": {
+              "required": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+                },
+                "minItems": 2,
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "required"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "operation"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "kind",
+    "id",
+    "info",
+    "entry",
+    "inputs",
+    "workflow"
+  ],
+  "additionalProperties": false
+}

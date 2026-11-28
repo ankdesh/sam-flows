@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -13,25 +13,31 @@ const trial = mkdtempSync(join(tmpdir(), 'workflow-dsh-smoke-'))
 const home = join(trial, 'dsh')
 const workspace = join(trial, 'workspace')
 const launcher = join(root, 'scripts/launch.mjs')
+const catalog = join(trial, 'catalog')
+mkdirSync(catalog)
+for (const kind of ['operations', 'executors']) cpSync(join(root, kind), join(catalog, kind), { recursive: true })
 const baseEnv = { ...process.env, DSH_HOME: home, WORKFLOW_WORKSPACE: workspace,
-  WORKFLOW_STATE: join(trial, 'runs'), WORKFLOW_DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', WORKFLOW_EXECUTORS: '[]' }
-const template = readFileSync(join(root, 'examples/log-report.template.yaml'), 'utf8')
-const manifest = {
-  identity: { id: 'text.count', version: '1.0.0' },
-  hyperparameterSchema: { type:'object', additionalProperties:false },
-  inputSchema: { type:'object', properties:{lines:{type:'array',items:{type:'string'}}}, required:['lines'], additionalProperties:false },
-  outputSchema: { type:'object', properties:{count:{type:'integer'}}, required:['count'], additionalProperties:false },
-  hasResolver:false, resolverUsesModel:false, executionUsesModel:false, timeoutMs:5000, retrySafe:true,
-}
-const source = 'export function execute({ inputs }) { return { count: inputs.lines.length } }\n'
-const fixture = "import assert from 'node:assert/strict'; import { test } from 'node:test'; import { execute } from './executor.mjs'; test('count', () => assert.deepEqual(execute({ inputs:{lines:['a','b']} }), {count:2}));\n"
+  WORKFLOW_STATE: join(trial, 'runs'), WORKFLOW_DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', WORKFLOW_CATALOG: catalog }
+const preview = join(root, 'applications/log-analysis/workflows/log-preview/template.yaml')
+const template = readFileSync(preview, 'utf8')
+const object = (properties = {}) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
+const executorManifest = { id: 'smoke-count', runtime: 'node', entry: 'main.mjs' }
+const operationManifest = { id: 'smoke-count', executor: 'smoke-count', inputs: object({ lines: { type: 'array' } }),
+  outputs: object({ count: { type: 'integer' } }), hyperparameters: object(), derivedParameters: object(),
+  timeoutMs: 5000, retrySafe: true }
+const source = `import { createInterface } from 'node:readline';
+const reader = createInterface({ input: process.stdin });
+const { value } = await reader[Symbol.asyncIterator]().next();
+console.log(JSON.stringify({ type: 'result', status: 'succeeded', outputs: { count: JSON.parse(value).inputs.lines.length } }));
+reader.close();`
+const countTemplate = JSON.stringify({ schemaVersion: 2, kind: 'template', id: 'smoke-count', info: {}, entry: 'count',
+  inputs: object(), workflow: [{ id: 'count', operation: 'smoke-count', inputs: { lines: { value: ['a', 'b'] } } }] })
 const script = [
-  { name:'workflow_stage', args:{ yaml:template.replace('kind: template','kind: invalid') } },
-  { name:'workflow_stage', args:{ yaml:template } },
-  { content:'Template draft revised.' },
-  { name:'workflow_stage_executor', args:{ manifest:JSON.stringify(manifest), source:'', fixture } },
-  { name:'workflow_stage_executor', args:{ manifest:JSON.stringify(manifest), source, fixture } },
-  { content:'Executor draft revised.' },
+  { name: 'workflow_stage', args: { yaml: template.replace('"kind": "template"', '"kind": "invalid"') } },
+  { name: 'workflow_stage', args: { yaml: template } },
+  { content: 'Template staged.' },
+  { name: 'workflow_stage_executor', args: { yaml: JSON.stringify(executorManifest), files: JSON.stringify({ 'main.mjs': source }) } },
+  { content: 'Executor staged.' },
 ]
 let turn = 0
 let providerError
@@ -45,7 +51,7 @@ const server = createServer(async (request, response) => {
     const names = (body.tools ?? []).map(tool => tool.function?.name ?? tool.name)
     if (turn === 1) assert(names.includes('workflow_stage'), JSON.stringify(body.tools))
     assert(!names.some(name => ['bash','write','edit'].includes(name)))
-    if (turn === 2 || turn === 5) assert(JSON.stringify(body.messages).includes('diagnostics'), JSON.stringify(body.messages.at(-1)))
+    if (turn === 2) assert(JSON.stringify(body.messages).includes('diagnostics'), JSON.stringify(body.messages.at(-1)))
     const send = event => response.write('event: ' + event.type + '\ndata: ' + JSON.stringify(event) + '\n\n')
     response.writeHead(200, { 'content-type':'text/event-stream' })
     send({ type:'message_start', message:{ id:'message_' + turn, type:'message', role:'assistant',
@@ -130,55 +136,48 @@ try {
     if (providerError) throw providerError
   }
   assert.equal(turn, script.length, stderr)
-  const records = join(workspace,'.drafts')
-  const drafts = readdirSync(records).map(name => JSON.parse(readFileSync(join(records,name),'utf8')))
-  assert.equal(drafts.length, 2)
-  const workflow = drafts.find(draft => draft.artifact.kind === 'workflow')
-  const executor = drafts.find(draft => draft.artifact.kind === 'executor')
-  // Accept the executor first to prove stale workflow drafts are rejected.
-  const accepted = cli(['accept-draft',executor.id,'--digest',executor.digest,'--revision',executor.revision])
-  const stale = spawnSync(process.execPath, [launcher,'workflow-runner','accept-draft',workflow.id,'--digest',workflow.digest,'--revision',workflow.revision],
-    { cwd:root, env:baseEnv, encoding:'utf8', timeout:30000 })
-  assert.notEqual(stale.status,0)
-  assert.match(stale.stderr,/STALE_DRAFT/)
-  const check = spawnSync(process.execPath, ['--test','--test-isolation=none',join(accepted.path,'fixture.test.mjs')], { encoding:'utf8' })
-  assert.equal(check.status,0,check.stdout+check.stderr)
-  const enabled = { WORKFLOW_EXECUTORS: JSON.stringify([{executor:manifest.identity,digest:executor.digest}]) }
-  // The existing conversation has the previous catalog. Verify a new host
-  // sees the explicitly enabled package, then run a fresh published workflow.
-  assert(cli(['catalog'],enabled).some(entry=>entry.identity.id === manifest.identity.id))
-  // Complete the first draft path by staging the same reviewed YAML against
-  // the current revision through a second scripted chat turn.
-  script.push({ name:'workflow_stage', args:{ yaml:template } }, { content:'Workflow staged.' })
-  await send('session/prompt',{sessionId,contentBlocks:[{type:'text',text:'Stage the workflow against the current workspace revision.'}]})
-  await send('session/wait',{sessionId})
-  if (providerError) throw providerError
-  const newest = readdirSync(records).filter(name => !name.endsWith('.receipt.json'))
-    .map(name => JSON.parse(readFileSync(join(records,name),'utf8')))
-    .find(draft => draft.artifact.kind === 'workflow' && draft.id !== workflow.id)
-  assert(newest)
-  const saved = cli(['accept-draft',newest.id,'--digest',newest.digest,'--revision',newest.revision])
-  const resolved = join(trial,'resolved.yaml')
-  cli(['resolve',saved.path,'--output',resolved])
-  assert.equal(cli(['run',resolved]).outputs.report.text,'Log preview\nINFO start\nWARN retry')
-  const countTemplate = join(trial, 'count.template.yaml')
-  writeFileSync(countTemplate, template.replace('text.report', 'text.count').replace('    resolve: true\n', ''))
-  cli(['resolve',countTemplate,'--output',resolved], enabled)
-  assert.deepEqual(cli(['run',resolved], enabled).outputs.report, {count:2})
-  await send('shutdown',{})
-  const beforeAi = turn
-  script.push({ content:'Generated title' }, { content:'Generated summary' })
-  const aiTemplate = join(trial, 'ai.template.yaml')
-  writeFileSync(aiTemplate, template.replace('text.report', 'text.ai-title'))
-  await aiCli(['resolve',aiTemplate,'--output',resolved])
-  assert.equal(turn, beforeAi + 1)
-  assert.match((await aiCli(['run',resolved])).outputs.report.text, /^Generated title/)
-  assert.equal(turn, beforeAi + 1)
-  writeFileSync(resolved, readFileSync(resolved,'utf8').replace('text.ai-title', 'text.ai-summary'))
-  assert.equal((await aiCli(['run',resolved])).outputs.report.text,'Generated summary')
-  assert.equal(turn, beforeAi + 2)
-  console.log('Packaged dsh chat staged and revised both draft kinds. The runner accepted, activated, resolved, and executed reviewed artifacts.')
-  console.log('The AI runner made separate scripted provider calls for resolution and execution.')
+  const records = join(workspace, '.v2-drafts')
+  const drafts = () => readdirSync(records).filter(name => name.endsWith('.json'))
+    .map(name => JSON.parse(readFileSync(join(records, name), 'utf8')))
+  const accept = record => cli(['accept-draft', record.id, '--digest', record.digest, '--revision', record.revision])
+  const workflowDraft = drafts().find(record => record.draft.kind === 'workflow')
+  const executorDraft = drafts().find(record => record.draft.kind === 'executor')
+  assert(workflowDraft && executorDraft)
+  accept(executorDraft)
+  const stale = spawnSync(process.execPath, [launcher, 'workflow-runner', 'accept-draft', workflowDraft.id,
+    '--digest', workflowDraft.digest, '--revision', workflowDraft.revision],
+  { cwd: root, env: baseEnv, encoding: 'utf8', timeout: 30000 })
+  assert.notEqual(stale.status, 0)
+  assert.match(stale.stderr, /STALE_DRAFT/)
+
+  const stage = async (name, args) => {
+    script.push({ name, args }, { content: 'Draft staged.' })
+    await send('session/prompt', { sessionId, contentBlocks: [{ type: 'text', text: 'Stage the next draft.' }] })
+    await send('session/wait', { sessionId })
+    if (providerError) throw providerError
+  }
+  await stage('workflow_stage_operation', { yaml: JSON.stringify(operationManifest) })
+  accept(drafts().find(record => record.draft.kind === 'operation'))
+  await stage('workflow_stage', { yaml: countTemplate })
+  const saved = accept(drafts().find(record => record.draft.yaml === countTemplate))
+  const resolved = join(trial, 'resolved.yaml')
+  cli(['resolve', saved.path, '--output', resolved])
+  assert.deepEqual(cli(['run', resolved]).executions.at(-1).outputs, { count: 2 })
+  await send('shutdown', {})
+
+  const folder = join(root, 'applications/log-analysis/workflows/log-report')
+  const generated = join(folder, 'generated.template.yaml')
+  script.push({ content: 'def parse(lines, timestamp_format):\n    return [10], [20], 0' }, { content: 'Hello from the scripted model.' })
+  await aiCli(['resolve', generated, '--output', resolved])
+  const inputs = join(trial, 'inputs.json')
+  writeFileSync(inputs, JSON.stringify({ file: join(folder, 'normal.log') }))
+  const prepared = cli(['run', resolved, '--inputs', inputs])
+  assert.match(prepared.executions.at(-1).outputs.text, /Failed requests: 1/)
+  const live = await aiCli(['run', join(folder, 'model-smoke.resolved.yaml')])
+  assert.equal(live.executions.at(-1).outputs.text, 'Hello from the scripted model.')
+  assert.equal(turn, script.length)
+  console.log('Packaged dsh staged workflow, operation, and executor drafts, rejected a stale draft, and ran reviewed code.')
+  console.log('Scripted model calls covered Python generation and runtime model access.')
 } finally {
   child?.kill()
   await new Promise(done => server.close(done))

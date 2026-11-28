@@ -1,0 +1,50 @@
+{
+  "id": "check-report",
+  "executor": "report-check",
+  "inputs": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "retry": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "text",
+      "retry"
+    ],
+    "additionalProperties": false
+  },
+  "outputs": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "retry": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "text",
+      "retry"
+    ],
+    "additionalProperties": false
+  },
+  "hyperparameters": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "derivedParameters": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "timeoutMs": 5000,
+  "retrySafe": true
+}

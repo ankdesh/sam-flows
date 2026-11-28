@@ -1,0 +1,43 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+    },
+    "executor": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$"
+    },
+    "inputs": {
+      "type": "object"
+    },
+    "outputs": {
+      "type": "object"
+    },
+    "hyperparameters": {
+      "type": "object"
+    },
+    "derivedParameters": {
+      "type": "object"
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "retrySafe": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "executor",
+    "inputs",
+    "outputs",
+    "hyperparameters",
+    "derivedParameters",
+    "timeoutMs",
+    "retrySafe"
+  ],
+  "additionalProperties": false
+}

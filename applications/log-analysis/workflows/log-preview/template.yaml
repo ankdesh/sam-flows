@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 2,
+  "kind": "template",
+  "id": "log-preview",
+  "info": {
+    "description": "Log preview"
+  },
+  "entry": "preview",
+  "inputs": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "workflow": [
+    {
+      "id": "preview",
+      "operation": "format-preview",
+      "hyperparameters": {
+        "template": "preview.md"
+      },
+      "inputs": {
+        "title": {
+          "value": "Log preview"
+        },
+        "lines": {
+          "value": [
+            "INFO start",
+            "WARN retry"
+          ]
+        }
+      }
+    }
+  ]
+}

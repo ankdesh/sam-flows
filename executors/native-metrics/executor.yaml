@@ -1,0 +1,10 @@
+{
+  "id": "native-metrics",
+  "runtime": "native",
+  "entry": "build/main",
+  "arguments": [
+    "/inputs/file",
+    "/inputs/retry",
+    "/inputs/group"
+  ]
+}

@@ -1,3 +1,8 @@
 /node_modules/
 /lib/
 /.workflow-state/
+/executors/*/build/
+__pycache__/
+/applications/**/.workflow-programs/
+/applications/**/generated.resolved.yaml
+/.accept.lock
