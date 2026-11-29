@@ -1,0 +1,38 @@
+schemaVersion: 2
+kind: resolved
+id: extract-log-values
+application: log-analysis
+info:
+  description: Replay a verified program on parsed log records.
+entry: parse
+inputs:
+  type: object
+  properties:
+    file:
+      type: string
+      minLength: 1
+  required:
+  - file
+  additionalProperties: false
+workflow:
+- id: parse
+  operation: drain-parse-log
+  inputs:
+    file:
+      workflowInput: /file
+  hyperparameters:
+    log_format: '<Level>: <Content>'
+    depth: 4
+    st: 0.4
+  transitions:
+  - to: extract
+    inputs:
+      structuredFile:
+        output: /structuredFile
+- id: extract
+  operation: execute-log-extraction
+  derivedParameters:
+    program:
+      kind: python-program
+      path: example.py
+      digest: sha256:599551449e476eab80ac7cec629b49ffb040e0758d2d9045d1481c3a10313a74

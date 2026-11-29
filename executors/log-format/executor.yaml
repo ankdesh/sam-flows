@@ -1,0 +1,4 @@
+id: log-format
+runtime: node
+entry: main.mjs
+model: true

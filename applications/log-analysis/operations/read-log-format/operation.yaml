@@ -1,0 +1,56 @@
+id: read-log-format
+executor: log-format
+inputs:
+  type: object
+  properties: {}
+  required: []
+  additionalProperties: false
+outputs:
+  type: object
+  properties:
+    log_format:
+      type: string
+      minLength: 9
+      maxLength: 512
+      pattern: <Content>$
+    depth:
+      type: integer
+      minimum: 3
+      maximum: 20
+    st:
+      type: number
+      minimum: 0
+      maximum: 1
+  required:
+  - log_format
+  - depth
+  - st
+  additionalProperties: false
+hyperparameters:
+  type: object
+  properties:
+    log_format:
+      type: string
+      minLength: 9
+      maxLength: 512
+      pattern: <Content>$
+    depth:
+      type: integer
+      minimum: 3
+      maximum: 20
+    st:
+      type: number
+      minimum: 0
+      maximum: 1
+  required:
+  - log_format
+  - depth
+  - st
+  additionalProperties: false
+derivedParameters:
+  type: object
+  properties: {}
+  required: []
+  additionalProperties: false
+timeoutMs: 10000
+retrySafe: true

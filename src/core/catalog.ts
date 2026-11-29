@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { accessSync, constants, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isAlias, isMap, isScalar, parseDocument, visit } from 'yaml'
@@ -71,7 +71,7 @@ export type Operation = {
 
 export type Executor = {
   id: string; runtime: 'python' | 'node' | 'native'; entry: string; files?: string[]; arguments?: string[]
-  model?: boolean; directory: string
+  model?: boolean; programVerifier?: string; directory: string
 }
 
 export function validateExecutor(executor: Executor): void {
@@ -79,6 +79,10 @@ export function validateExecutor(executor: Executor): void {
   if (executor.runtime === 'native') {
     try { accessSync(entry, constants.X_OK) }
     catch { problem('EXECUTOR_ENTRY', 'Native entry is not executable: ' + entry) }
+  }
+  if (executor.programVerifier &&
+      (executor.runtime !== 'python' || !executor.files?.includes(executor.programVerifier))) {
+    problem('EXECUTOR_ENTRY', 'Declare the Python program verifier in executor files.')
   }
   for (const file of executor.files ?? []) localFile(executor.directory, file)
 }
@@ -92,10 +96,29 @@ export function validateOperation(operation: Operation): void {
 }
 
 export class CatalogV2 {
-  constructor(readonly directory = resolve(process.env.WORKFLOW_CATALOG ?? root)) {}
+  constructor(
+    readonly directory = resolve(process.env.WORKFLOW_CATALOG ?? process.env.WORKFLOW_ROOT ?? root),
+    readonly applicationRoot = resolve(process.env.WORKFLOW_ROOT ?? root, 'applications'),
+  ) {}
 
-  private load<T extends { id: string; directory: string }>(kind: 'operation' | 'executor'): Map<string, T> {
-    const base = join(this.directory, kind + 's')
+  applicationOperations(id: string): string {
+    const directory = join(this.applicationRoot, id)
+    if (!/^[a-z][a-z0-9-]{0,79}$/.test(id) ||
+        !existsSync(directory) || !statSync(directory).isDirectory() ||
+        realpathSync(directory) !== join(realpathSync(this.applicationRoot), id)) {
+      problem('APPLICATION', 'Unknown or invalid application: ' + id)
+    }
+    const operations = join(directory, 'operations')
+    const stat = lstatSync(operations, { throwIfNoEntry: false })
+    if (stat && !stat.isDirectory()) {
+      problem('APPLICATION', 'Invalid operation directory for application: ' + id)
+    }
+    return operations
+  }
+
+  private load<T extends { id: string; directory: string }>(
+    kind: 'operation' | 'executor', base = join(this.directory, kind + 's'),
+  ): Map<string, T> {
     const entries = new Map<string, T>()
     for (const item of readdirSync(base, { withFileTypes: true })) {
       if (!item.isDirectory() || item.name.startsWith('.')) continue
@@ -109,9 +132,18 @@ export class CatalogV2 {
     return entries
   }
 
-  read() {
+  read(application?: string) {
     const executors = this.load<Executor>('executor')
     const operations = this.load<Operation>('operation')
+    if (application !== undefined) {
+      const directory = this.applicationOperations(application)
+      if (existsSync(directory)) {
+        for (const [id, operation] of this.load<Operation>('operation', directory)) {
+          if (operations.has(id)) problem('CATALOG_DUPLICATE', 'Duplicate operation ID: ' + id)
+          operations.set(id, operation)
+        }
+      }
+    }
     for (const executor of executors.values()) validateExecutor(executor)
     for (const operation of operations.values()) {
       if (!executors.has(operation.executor)) problem('CATALOG_REFERENCE', 'Missing executor: ' + operation.executor)

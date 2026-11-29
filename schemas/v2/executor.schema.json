@@ -23,6 +23,10 @@
         "minLength": 1
       }
     },
+    "programVerifier": {
+      "type": "string",
+      "minLength": 1
+    },
     "model": {
       "type": "boolean"
     },

@@ -1,0 +1,58 @@
+schemaVersion: 2
+kind: template
+id: extract-log-values
+application: log-analysis
+info:
+  description: Replay a verified program on parsed log records.
+entry: parse
+inputs:
+  type: object
+  properties:
+    file:
+      type: string
+      minLength: 1
+  required:
+  - file
+  additionalProperties: false
+workflow:
+- id: parse
+  operation: drain-parse-log
+  inputs:
+    file:
+      workflowInput: /file
+  hyperparameters:
+    log_format: '<Level>: <Content>'
+    depth: 4
+    st: 0.4
+  transitions:
+  - to: extract
+    inputs:
+      structuredFile:
+        output: /structuredFile
+- id: extract
+  operation: execute-log-extraction
+  derivedParameters:
+    program:
+      generatePython: >-
+        Write only Python source to answer context.query using the preloaded pandas DataFrame df.
+        Use context.matching_records and context.sample_records to see examples of actual rows.
+        Use context.schema for field names. Search original Content and header columns.
+        Treat context.templates as hints. Do not copy a Drain template or search for its wildcard markers.
+        Filter by the most specific literal text from the query and observed records.
+        Use str.contains with regex=False for literal searches. Use regular expressions to capture values.
+        Read the first matching row for a singular query. Preserve exact identifiers and return scalars
+        for single values. For a template, start with the corresponding raw message and replace only
+        the requested variable parts with the exact placeholder stated in the query.
+        Content is the original message body. EventTemplate contains Drain placeholders.
+        Set the literal keys of RESULT to the exact names in context.fields when supplied.
+        Return the requested value itself. Omit surrounding labels unless the query requests them. Preserve punctuation and spaces in
+        structural templates and replace only the requested values. Assign the JSON-compatible answer
+        to RESULT. Do not print, call an output function, define functions, or use lambdas.
+        Use only indexing, loops, simple expressions, or approved analysis calls.
+        Useful approved calls include re.search, re.sub, match.group, len, int, float, str, list, min,
+        max, sum, Series.str.contains, Series.str.extract, Series.fillna, DataFrame.iterrows,
+        and Series.tolist. Use df["column"] or row["column"] for names listed in the schema.
+        Example shape: rows = df[df["Content"].str.contains("accepted", case=False, na=False)]
+        followed by RESULT = {"count": int(len(rows))}. For iteration use a name such as index.
+        Only import pandas, re, or ast. The aliases pd, re, and ast are already available.
+        Correct any violation listed in context.verification_feedback.

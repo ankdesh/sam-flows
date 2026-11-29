@@ -1,0 +1,6 @@
+id: log-extraction
+runtime: python
+entry: main.py
+files:
+- verify.py
+programVerifier: verify.py

@@ -1,0 +1,44 @@
+schemaVersion: 2
+kind: resolved
+id: log-extraction-context
+application: log-analysis
+info:
+  description: Prepare the column names and templates for extraction.
+entry: parse
+inputs:
+  type: object
+  properties:
+    file:
+      type: string
+      minLength: 1
+    query:
+      type: string
+      minLength: 1
+      maxLength: 4000
+  required:
+  - query
+  - file
+  additionalProperties: false
+workflow:
+- id: parse
+  operation: drain-parse-log
+  inputs:
+    file:
+      workflowInput: /file
+  hyperparameters:
+    log_format: '<Level>: <Content>'
+    depth: 4
+    st: 0.4
+  transitions:
+  - to: describe
+    inputs:
+      structuredFile:
+        output: /structuredFile
+      templatesFile:
+        output: /templatesFile
+      query:
+        workflowInput: /query
+- id: describe
+  operation: describe-parsed-log
+  hyperparameters:
+    limit: 100

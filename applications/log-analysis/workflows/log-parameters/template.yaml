@@ -1,0 +1,41 @@
+schemaVersion: 2
+kind: template
+id: log-parameters
+application: log-analysis
+info:
+  description: Parse a log and look up the parameters for one event.
+entry: parse
+inputs:
+  type: object
+  properties:
+    file:
+      type: string
+      minLength: 1
+    event_id:
+      type: string
+      minLength: 1
+  required:
+  - file
+  - event_id
+  additionalProperties: false
+workflow:
+- id: parse
+  operation: drain-parse-log
+  inputs:
+    file:
+      workflowInput: /file
+  hyperparameters:
+    log_format: '<Level>: <Content>'
+    depth: 4
+    st: 0.4
+  transitions:
+  - to: parameters
+    inputs:
+      structuredFile:
+        output: /structuredFile
+      event_id:
+        workflowInput: /event_id
+- id: parameters
+  operation: get-log-parameters
+  hyperparameters:
+    limit: 50

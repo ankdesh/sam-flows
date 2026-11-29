@@ -1,0 +1,84 @@
+id: describe-parsed-log
+executor: drain-log
+inputs:
+  type: object
+  properties:
+    structuredFile:
+      type: string
+      minLength: 1
+    templatesFile:
+      type: string
+      minLength: 1
+    query:
+      type: string
+      minLength: 1
+      maxLength: 4000
+  required:
+  - query
+  - structuredFile
+  - templatesFile
+  additionalProperties: false
+outputs:
+  type: object
+  properties:
+    schema:
+      type: array
+      items:
+        type: string
+    templates:
+      type: array
+      items:
+        type: object
+        properties:
+          EventId:
+            type: string
+          EventTemplate:
+            type: string
+          Occurrences:
+            type: integer
+            minimum: 0
+        required:
+        - EventId
+        - EventTemplate
+        - Occurrences
+        additionalProperties: false
+    templates_truncated:
+      type: boolean
+    sample_records:
+      type: array
+      maxItems: 3
+      items:
+        type: object
+        additionalProperties:
+          type: string
+    matching_records:
+      type: array
+      maxItems: 8
+      items:
+        type: object
+        additionalProperties:
+          type: string
+  required:
+  - matching_records
+  - schema
+  - templates
+  - templates_truncated
+  - sample_records
+  additionalProperties: false
+hyperparameters:
+  type: object
+  properties:
+    limit:
+      type: integer
+      minimum: 0
+      maximum: 100
+  required:
+  - limit
+  additionalProperties: false
+derivedParameters:
+  type: object
+  properties: {}
+  required: []
+  additionalProperties: false
+timeoutMs: 10000
+retrySafe: true

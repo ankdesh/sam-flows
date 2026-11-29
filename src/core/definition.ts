@@ -1,11 +1,12 @@
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { stringify } from 'yaml'
 import { type Json, type Schema, type Values, problem } from '../contracts/types.js'
 import { canonical, readPointer } from '../contracts/validation.js'
 import { atomicWrite } from '../host/files.js'
-import { type CatalogV2, check, digest, localFile, schema, yaml } from './catalog.js'
+import { type CatalogV2, type Executor, check, digest, localFile, schema, yaml } from './catalog.js'
 
 export type Binding = { value: Json } | { workflowInput: string } | { input: string } | { output: string } | { item: string }
 export type Route = {
@@ -17,7 +18,7 @@ export type Step = {
   inputs?: Record<string, Binding>; transitions?: Route[]; join?: { required: string[] }
 }
 export type Workflow = {
-  schemaVersion: 2; kind: 'template' | 'resolved'; id: string; info: Values; entry: string; inputs: Schema
+  schemaVersion: 2; kind: 'template' | 'resolved'; id: string; application?: string; info: Values; entry: string; inputs: Schema
   hyperparameters?: { limits?: { run?: number; operations?: Record<string, number> } }
   workflow: Step[]
 }
@@ -57,7 +58,7 @@ export function readWorkflow(source: string): { workflow: Workflow; layout: unkn
 
 export function inspect(source: string, catalog: CatalogV2, directory?: string, pendingFiles = false): Workflow {
   const { workflow } = readWorkflow(source)
-  const { operations } = catalog.read()
+  const { operations } = catalog.read(workflow.application)
   const steps = new Map(workflow.workflow.map(step => [step.id, step]))
   if (steps.size !== workflow.workflow.length) problem('STEP_DUPLICATE', 'Duplicate step ID.')
   const entry = steps.get(workflow.entry)
@@ -103,18 +104,38 @@ export function inspect(source: string, catalog: CatalogV2, directory?: string, 
   return workflow
 }
 
+function validatePython(program: string, executor: Executor): void {
+  const directory = mkdtempSync(join(tmpdir(), 'sam-program-'))
+  try {
+    const candidate = join(directory, 'candidate.py')
+    writeFileSync(candidate, program, { mode: 0o600 })
+    const args = executor.programVerifier
+      ? [localFile(executor.directory, executor.programVerifier), candidate]
+      : ['-c', 'import ast,sys; from pathlib import Path; ast.parse(Path(sys.argv[1]).read_text(encoding="utf-8"))', candidate]
+    const result = spawnSync(process.env.WORKFLOW_PYTHON ?? 'python3', args, {
+      cwd: directory, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'ignore', 'pipe'],
+    })
+    if (result.error) problem('PROGRAM_VERIFIER', 'Could not complete Python program verification: ' + result.error.message)
+    if (result.status !== 0) {
+      if (executor.programVerifier) problem('PROGRAM_POLICY', result.stderr.trim().slice(0, 1024) || 'The Python program violates the executor policy.')
+      problem('PROGRAM_SYNTAX', 'The generated Python program did not pass syntax validation.')
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+}
+
 export async function resolveWorkflowV2(
   source: string, output: string, supplied: Values, context: Values, catalog: CatalogV2, model?: Model,
 ): Promise<Workflow> {
   const workflow = inspect(source, catalog)
   if (workflow.kind !== 'template') problem('WORKFLOW_KIND', 'Resolve a workflow template.')
-  const { operations } = catalog.read()
+  const { operations, executors } = catalog.read(workflow.application)
   for (const key of Object.keys(supplied)) {
     if (!workflow.workflow.some(step => step.id === key)) problem('UNKNOWN_STEP', 'Unknown hyperparameter step: ' + key)
   }
   const files = new Map<string, string>()
   for (const step of workflow.workflow) {
     const operation = operations.get(step.operation)!
+    const executor = executors.get(operation.executor)!
     const overrides = supplied[step.id] ?? {}
     if (typeof overrides !== 'object' || !overrides || Array.isArray(overrides)) {
       problem('HYPERPARAMETERS', 'Use a mapping for ' + step.id)
@@ -125,7 +146,14 @@ export async function resolveWorkflowV2(
     for (const [key, raw] of Object.entries(step.derivedParameters ?? {})) {
       const recipe = raw as Values
       if (Object.hasOwn(recipe, 'value')) {
-        Object.defineProperty(resolved, key, { value: recipe.value, enumerable: true })
+        const value = recipe.value
+        if (executor.programVerifier && value && typeof value === 'object' && !Array.isArray(value) &&
+            value.kind === 'python-program' && typeof value.path === 'string') {
+          const directory = dirname(output)
+          verifyPrograms({ [key]: value }, directory)
+          validatePython(readFileSync(localFile(directory, value.path), 'utf8'), executor)
+        }
+        Object.defineProperty(resolved, key, { value, enumerable: true })
         continue
       }
       if (!model) problem('MODEL_REQUIRED', 'Select a dsh model route to resolve ' + step.id)
@@ -136,9 +164,7 @@ export async function resolveWorkflowV2(
       let value: Json = response
       if (python) {
         const program = response.replace(/^\x60\x60\x60(?:python)?\s*\n([\s\S]*?)\n\x60\x60\x60$/, '$1') + '\n'
-        const syntax = spawnSync(process.env.WORKFLOW_PYTHON ?? 'python3',
-          ['-c', 'import ast,sys; ast.parse(sys.stdin.read())'], { input: program, encoding: 'utf8' })
-        if (syntax.status !== 0) problem('PROGRAM_SYNTAX', 'The generated Python program did not pass syntax validation.')
+        validatePython(program, executor)
         const hash = digest(program)
         const path = '.workflow-programs/' + hash.slice(7) + '.py'
         files.set(path, program)

@@ -167,7 +167,7 @@ class Engine:
             task = next((task for task in run["executions"] if task["id"] == execution_id), None)
             if not task or task["status"] != "interrupted" or run["status"] not in ("interrupted", "queued", "running"):
                 raise WorkflowError("RETRY_DECISION", "Select an interrupted step execution in an unfinished run.")
-            operations, _ = read_catalog()
+            operations, _ = read_catalog(run["workflow"].get("application"))
             if not operations.get(task["operationId"], {}).get("retrySafe"):
                 raise WorkflowError("UNSAFE_RETRY", "Operation does not allow retry.")
             run["status"] = "queued"
@@ -215,7 +215,7 @@ class Engine:
         attempt_id = str(uuid4())
         step = step_for(run, task["stepId"])
         try:
-            operations, executors = read_catalog()
+            operations, executors = read_catalog(run["workflow"].get("application"))
             operation = operations[task["operationId"]]
             executor = executors[operation["executor"]]
             hyperparameters = step.get("hyperparameters", {})

@@ -1,0 +1,47 @@
+id: get-log-parameters
+executor: drain-log
+inputs:
+  type: object
+  properties:
+    structuredFile:
+      type: string
+      minLength: 1
+    event_id:
+      type: string
+      minLength: 1
+  required:
+  - structuredFile
+  - event_id
+  additionalProperties: false
+outputs:
+  type: object
+  properties:
+    event_id:
+      type: string
+    parameters:
+      type: array
+      items:
+        type: array
+        items:
+          type: string
+  required:
+  - event_id
+  - parameters
+  additionalProperties: false
+hyperparameters:
+  type: object
+  properties:
+    limit:
+      type: integer
+      minimum: 0
+      maximum: 100
+  required:
+  - limit
+  additionalProperties: false
+derivedParameters:
+  type: object
+  properties: {}
+  required: []
+  additionalProperties: false
+timeoutMs: 10000
+retrySafe: true

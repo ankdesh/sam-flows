@@ -1,0 +1,64 @@
+id: get-log-templates
+executor: drain-log
+inputs:
+  type: object
+  properties:
+    templatesFile:
+      type: string
+      minLength: 1
+  required:
+  - templatesFile
+  additionalProperties: false
+outputs:
+  type: object
+  properties:
+    templates:
+      type: array
+      items:
+        type: object
+        properties:
+          EventId:
+            type: string
+          EventTemplate:
+            type: string
+          Occurrences:
+            type: integer
+            minimum: 0
+        required:
+        - EventId
+        - EventTemplate
+        - Occurrences
+        additionalProperties: false
+  required:
+  - templates
+  additionalProperties: false
+hyperparameters:
+  type: object
+  properties:
+    limit:
+      type: integer
+      minimum: 0
+      maximum: 100
+    sort_by:
+      type: string
+      enum:
+      - Occurrences
+      - EventId
+      - EventTemplate
+    order:
+      type: string
+      enum:
+      - asc
+      - desc
+  required:
+  - limit
+  - sort_by
+  - order
+  additionalProperties: false
+derivedParameters:
+  type: object
+  properties: {}
+  required: []
+  additionalProperties: false
+timeoutMs: 10000
+retrySafe: true

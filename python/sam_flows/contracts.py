@@ -111,12 +111,27 @@ def digest(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def read_catalog():
+def application_operations(application):
+    directory = ROOT.resolve() / "applications" / application
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,79}", application) or not directory.is_dir() or directory.is_symlink():
+        raise WorkflowError("APPLICATION", f"Unknown or invalid application: {application}")
+    operations = directory / "operations"
+    if operations.is_symlink() or (operations.exists() and not operations.is_dir()):
+        raise WorkflowError("APPLICATION", f"Invalid operation directory for application: {application}")
+    return operations
+
+
+def read_catalog(application=None):
     base = Path(os.environ.get("WORKFLOW_CATALOG", ROOT)).resolve()
     categories = {}
     for kind in ("operation", "executor"):
         entries = {}
-        for directory in sorted((base / f"{kind}s").iterdir()):
+        directories = sorted((base / f"{kind}s").iterdir())
+        if kind == "operation" and application is not None:
+            local = application_operations(application)
+            if local.exists():
+                directories.extend(sorted(local.iterdir()))
+        for directory in directories:
             if not directory.is_dir() or directory.is_symlink() or directory.name.startswith("."):
                 continue
             item = load_yaml(local_file(directory, f"{kind}.yaml"))
@@ -129,6 +144,9 @@ def read_catalog():
         entry = local_file(executor["directory"], executor["entry"])
         if executor["runtime"] == "native" and not os.access(entry, os.X_OK):
             raise WorkflowError("EXECUTOR_ENTRY", f"Native entry is not executable: {entry}")
+        verifier = executor.get("programVerifier")
+        if verifier and (executor["runtime"] != "python" or verifier not in executor.get("files", [])):
+            raise WorkflowError("EXECUTOR_ENTRY", "Declare the Python program verifier in executor files.")
         for file in executor.get("files", []):
             local_file(executor["directory"], file)
     for operation in categories["operation"].values():
@@ -181,7 +199,7 @@ def inspect(path):
         raise WorkflowError("WORKFLOW_VERSION", "Use workflow YAML v2. Open v1 workflows with the v1 checkout.")
     check(schema("workflow"), document, "workflow")
     document.pop("layout", None)
-    operations, _ = read_catalog()
+    operations, _ = read_catalog(document.get("application"))
     steps = {step["id"]: step for step in document["workflow"]}
     if len(steps) != len(document["workflow"]):
         raise WorkflowError("STEP_DUPLICATE", "Duplicate step ID.")

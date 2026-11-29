@@ -22,7 +22,8 @@ export const inject = ['cmdlineArgs', 'loader']
 const usage = [
   'validate FILE', 'resolve TEMPLATE --output FILE [--values JSON_FILE] [--context JSON_FILE]',
   'run RESOLVED [--inputs JSON_FILE] [--queue]', 'serve', 'status RUN', 'events RUN', 'resume RUN',
-  'retry RUN --execution ID --acknowledge', 'cancel RUN', 'abandon RUN', 'catalog',
+  'retry RUN --execution ID --acknowledge', 'cancel RUN', 'abandon RUN',
+  'catalog [--application ID]',
   'accept-draft ID --digest DIGEST --revision REVISION',
 ].join('\n')
 
@@ -47,11 +48,11 @@ export async function command(argv: readonly string[], model?: Model, dispatch: 
   const options = {
     output: { type: 'string' }, values: { type: 'string' }, context: { type: 'string' }, inputs: { type: 'string' },
     queue: { type: 'boolean' }, digest: { type: 'string' }, revision: { type: 'string' },
-    execution: { type: 'string' }, acknowledge: { type: 'boolean' },
+    application: { type: 'string' }, execution: { type: 'string' }, acknowledge: { type: 'boolean' },
   } as const
   const valid = {
     validate: [], resolve: ['output', 'values', 'context'], run: ['inputs', 'queue'], serve: [], status: [], events: [],
-    resume: [], retry: ['execution', 'acknowledge'], cancel: [], abandon: [], catalog: [], 'accept-draft': ['digest', 'revision'],
+    resume: [], retry: ['execution', 'acknowledge'], cancel: [], abandon: [], catalog: ['application'], 'accept-draft': ['digest', 'revision'],
   } as const
   if (!Object.hasOwn(valid, action)) problem('USAGE', 'Unknown command: ' + action)
   const { values, positionals } = parseArgs({ args, options: Object.fromEntries(
@@ -66,7 +67,7 @@ export async function command(argv: readonly string[], model?: Model, dispatch: 
     return value
   }
   if (action === 'catalog') {
-    const { operations, executors } = catalog.read()
+    const { operations, executors } = catalog.read(values.application as string | undefined)
     return { value: { operations: [...operations.values()], executors: [...executors.values()] } }
   }
   if (action === 'validate') {

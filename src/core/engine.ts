@@ -153,7 +153,7 @@ export class Engine {
       if (!task || task.status !== 'interrupted' || !['interrupted', 'queued', 'running'].includes(run.status)) {
         problem('RETRY_DECISION', 'Select an interrupted step execution in an unfinished run.')
       }
-      if (!this.catalog.read().operations.get(task.operationId)?.retrySafe) problem('UNSAFE_RETRY', 'Operation does not allow retry.')
+      if (!this.catalog.read(run.workflow.application).operations.get(task.operationId)?.retrySafe) problem('UNSAFE_RETRY', 'Operation does not allow retry.')
       run.status = 'queued'
       task.status = 'ready'
       delete task.executorId
@@ -224,7 +224,7 @@ export class Engine {
     const step = stepFor(run, task)
     const attemptId = randomUUID()
     try {
-      const { operations, executors } = this.catalog.read()
+      const { operations, executors } = this.catalog.read(run.workflow.application)
       const operation = operations.get(task.operationId)
       if (!operation) problem('UNKNOWN_OPERATION', 'Unknown operation: ' + task.operationId)
       const executor = executors.get(operation.executor)!

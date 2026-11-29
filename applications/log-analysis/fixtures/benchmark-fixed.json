@@ -1,0 +1,45 @@
+{
+  "formats": {
+    "loghub_hdfs_short_hdfs.log": {
+      "log_format": "<Date> <Time> <Pid> <Level> <Component>: <Content>",
+      "depth": 4,
+      "st": 0.4
+    },
+    "loghub_bgl_short_bgl.log": {
+      "log_format": "<Label> <Timestamp> <Date> <Node> <Time> <NodeRepeat> <Type> <Component> <Level> <Content>",
+      "depth": 4,
+      "st": 0.4
+    },
+    "mobile_logcat_short_main.log": {
+      "log_format": "<Date> <Time> <Pid> <Tid> <Level> <Component>: <Content>",
+      "depth": 4,
+      "st": 0.4
+    },
+    "mobile_logcat_short_system.log": {
+      "log_format": "<Date> <Time> <Pid> <Tid> <Level> <Component>: <Content>",
+      "depth": 4,
+      "st": 0.4
+    }
+  },
+  "programs": {
+    "loghub_hdfs_parsing_1": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('Verification succeeded for blk_-?\\\\d+', str(row[\"Content\"]))\n    if match:\n        RESULT = {\"static_template\": re.sub('(?<=blk_)-?\\\\d+', '<v>', match.group(0))}\n        break\n",
+    "loghub_bgl_parsing_1": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('ciod: failed to read message prefix on control stream \\\\(CioStream socket to [\\\\d.]+:\\\\d+', str(row[\"Content\"]))\n    if match:\n        RESULT = {\"static_template\": re.sub('[\\\\d.]+:\\\\d+', '<v>:<v>', match.group(0))}\n        break\n",
+    "mobile_logcat_parsing_1": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('Acquired connection to database \\\\S+ \\\\(in-use: \\\\d+, available: \\\\d+, wait: \\\\d+us\\\\)', str(row[\"Content\"]))\n    if match:\n        RESULT = {\"static_template\": re.sub('(?<=database )\\\\S+|(?<=in-use: )\\\\d+|(?<=available: )\\\\d+|(?<=wait: )\\\\d+', '<v>', match.group(0))}\n        break\n",
+    "hdfs_ext_01": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('NameSystem\\\\.delete.*?(blk_-?\\\\d+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'first_deleted_block': match.group(1)}\n        break\n",
+    "hdfs_ext_02": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('Receiving block blk_1724757848743533110.*?src:\\\\s*(\\\\S+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'source_ip_port': match.group(1)}\n        break\n",
+    "hdfs_ext_03": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('-2918118818249673980.*?to\\\\s+(\\\\S+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'dest_ip': match.group(1).rstrip(\":\")}\n        break\n",
+    "hdfs_ext_04": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('blk_5402003568334525940 of size\\\\s+(\\\\d+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'block_size': int(match.group(1))}\n        break\n",
+    "hdfs_ext_05": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('addStoredBlock.*?blockMap updated:\\\\s+(\\\\S+).*?blk_-2530087534157630851', str(row[\"Content\"]))\n    if match:\n        RESULT = {'added_node': match.group(1)}\n        break\n",
+    "bgl_ext_01": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('LOGIN chdir\\\\((\\\\S+)\\\\)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'failed_directory_path': match.group(1)}\n        break\n",
+    "bgl_ext_02": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('CE sym 2,.*?at\\\\s+(0x[0-9a-fA-F]+).*?mask 0x05|CE sym 2,.*?mask 0x05.*?at\\\\s+(0x[0-9a-fA-F]+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'memory_address': match.group(1) or match.group(2)}\n        break\n",
+    "bgl_ext_03": "import re\nrows = df[df[\"Node\"] == \"R04-M1-N4-I:J18-U11\"]\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('socket to\\\\s+([\\\\d.:]+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'socket_ip_port': match.group(1)}\n        break\n",
+    "bgl_ext_04": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('cpu 0 at treeaddr 438.*?unrecognized message 0xffffffff', str(row[\"Content\"]))\n    if match:\n        RESULT = {'node_id': row[\"Node\"]}\n        break\n",
+    "bgl_ext_05": "import re\nrows = df[df[\"Node\"] == \"R03-M1-N9-C:J09-U11\"]\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('ddr errors.*?symbol\\\\s+(\\\\d+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'symbol_number': match.group(1)}\n        break\n",
+    "bgl_ext_06": "import re\nrows = df[(df[\"Node\"] == \"R24-M0-N1-C:J13-U11\") & (df[\"Time\"] == \"2005-06-03-16.56.14.254137\")]\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('(\\\\d+)\\\\s+double-hummer', str(row[\"Content\"]))\n    if match:\n        RESULT = {'exception_count': int(match.group(1))}\n        break\n",
+    "logcat_ext_01": "import re\nrows = df[df[\"Component\"].str.strip() == \"MainActivity\"]\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('onCreate\\\\(', str(row[\"Content\"]))\n    if match:\n        RESULT = {'main_activity_pid': int(row[\"Pid\"]), 'main_activity_tid': int(row[\"Tid\"])}\n        break\n",
+    "logcat_ext_02": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('android\\\\.permission\\\\.CAMERA.*?package\\\\s+(\\\\S+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'camera_permission_package': match.group(1)}\n        break\n",
+    "logcat_ext_03": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('Query URI:\\\\s+(content://settings/secure/\\\\S+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'queried_secure_settings_uri': match.group(1)}\n        break\n",
+    "logcat_ext_04": "import re\nrows = df[df[\"Component\"].str.strip() == \"ConnectivityService\"]\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('type=(\\\\w+),\\\\s+interface=(\\\\w+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'network_agent_type': match.group(1), 'network_agent_interface': match.group(2)}\n        break\n",
+    "logcat_ext_05": "import re\nrows = df\nRESULT = {}\nfor index, row in rows.iterrows():\n    match = re.search('Screen turned off.*?reason=(\\\\w+)', str(row[\"Content\"]))\n    if match:\n        RESULT = {'screen_turn_off_reason': match.group(1)}\n        break\n"
+  }
+}

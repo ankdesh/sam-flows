@@ -1,6 +1,6 @@
 # sam-flows
 
-sam-flows runs workflows with dsh or standalone Python. An application owns its workflow files. Each step names an operation. Each operation points to one executor. Several operations can share one executor.
+sam-flows runs workflows with dsh or standalone Python. An application owns its workflow files and specialized operations. Applications can also use the shared catalog. Each step names an operation. Each operation points to one executor. Several operations can share one executor.
 
 See the [terminology guide](docs/TERMINOLOGY.md) and [directory diagram](docs/media/architecture/workflow-package-locations.png) ([Mermaid source](docs/media/architecture/workflow-package-locations.mmd)).
 
@@ -15,7 +15,27 @@ python3 -m pip install -e './python[models]'
 npm run test:conformance
 ```
 
-## Run the log workflow
+## Run the log analysis application
+
+Install the `log-analysis` Python extra and select that interpreter for the workers. Set `WORKFLOW_ROOT` when running outside this checkout.
+
+```sh
+python3 -m venv .workflow-state/log-python
+.workflow-state/log-python/bin/pip install -e './python[log-analysis]'
+export WORKFLOW_PYTHON="$PWD/.workflow-state/log-python/bin/python"
+export WORKFLOW_ROOT="$PWD"
+npm run build
+app=applications/log-analysis/workflows
+flow="$app/extract-log-values"
+node scripts/workflow-v2.mjs run "$flow/resolved.yaml" --inputs "$flow/example.inputs.json"
+PYTHONPATH=python python3 -m sam_flows run "$flow/resolved.yaml" --inputs "$flow/example.inputs.json"
+```
+
+Read the extraction answer from the `resultFile` in the extract step output. The application also includes stats, format detection, saved format replay, ranked templates, and parameter lookup.
+
+For a new format or query, run the [preparation and replay steps](applications/log-analysis/README.md). To run the offline checks with the log executors, set `WORKFLOW_PYTHON` as shown above and run `npm test` and `npm run test:conformance`.
+
+## Run the sample log report
 
 Use the resolved YAML and one JSON file of workflow inputs. These commands use the same workflow, operation manifests, and executor files.
 
@@ -34,6 +54,8 @@ Each host has its own default v2 state directory. Use `WORKFLOW_STATE` to select
 ## Define a workflow
 
 Run `scripts/setup-all.sh` to install the locked npm dependencies and build the editor and executors. Run `scripts/serve-all.sh start` to start the editor and its scheduler. See the [workflow editor guide](docs/workflow-editor.md) for configuration and service commands.
+
+A workflow can declare an application with `application: log-analysis`. The runner loads the application operations from `applications/log-analysis/operations` and adds them to the shared catalog. An operation ID must occur once in that combined catalog. A workflow without an application uses shared operations. Use `catalog --application log-analysis` to list the combined catalog.
 
 Start with the example template. Resolve it with the dsh runner. Pass settings in a JSON object keyed by step ID with `--values`. Give model resolvers their preparation data with `--context`. Resolved YAML holds hyperparameter values and derived parameter values. It can refer to a saved program beside the YAML. Keep those files together when you move a resolved workflow.
 

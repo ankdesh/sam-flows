@@ -28,7 +28,7 @@ def scheduler_lock(directory):
 def parser():
     cli = argparse.ArgumentParser(prog="sam-flows")
     commands = cli.add_subparsers(dest="action", required=True)
-    commands.add_parser("catalog")
+    commands.add_parser("catalog").add_argument("--application")
     commands.add_parser("serve")
     for name in ("validate", "run"):
         sub = commands.add_parser(name)
@@ -47,7 +47,7 @@ def parser():
 
 async def command(args):
     if args.action == "catalog":
-        operations, executors = read_catalog()
+        operations, executors = read_catalog(args.application)
         return {"operations": list(operations.values()), "executors": list(executors.values())}, 0
     if args.action == "validate":
         return {"valid": True, "kind": inspect(args.file)["kind"]}, 0

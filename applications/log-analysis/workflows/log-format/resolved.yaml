@@ -1,0 +1,20 @@
+schemaVersion: 2
+kind: resolved
+id: log-format
+application: log-analysis
+info:
+  description: Return saved Drain settings for replay.
+entry: format
+inputs:
+  type: object
+  properties: {}
+  required: []
+  additionalProperties: false
+workflow:
+- id: format
+  operation: read-log-format
+  inputs: {}
+  hyperparameters:
+    log_format: '<Level>: <Content>'
+    depth: 4
+    st: 0.4

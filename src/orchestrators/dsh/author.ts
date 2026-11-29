@@ -36,8 +36,9 @@ export async function apply(ctx: Context): Promise<void> {
         },
       }))
     }
-    tool('workflow_list_operations', 'List operation contracts and their shared executors.', {}, () => {
-      const { operations, executors } = catalog.read()
+    tool('workflow_list_operations', 'List operation contracts and their shared executors.',
+      { application: { type: 'string' } }, ({ application }) => {
+      const { operations, executors } = catalog.read(application)
       return { operations: [...operations.values()], executors: [...executors.values()] }
     })
     tool('workflow_validate', 'Validate workflow YAML. Without YAML, return the workflow schema.', { yaml: { type: 'string' } },
@@ -45,8 +46,11 @@ export async function apply(ctx: Context): Promise<void> {
     tool('workflow_stage', 'Stage workflow YAML for review.', { yaml: text }, ({ yaml }) => drafts.stage({ kind: 'workflow', yaml }))
     for (const kind of ['operation', 'executor'] as const) {
       tool('workflow_stage_' + kind, 'Stage a ' + kind + ' manifest and its local text files.',
-        { yaml: text, files: { type: 'string' } }, ({ yaml, files }) =>
-          drafts.stage({ kind, yaml, files: files === undefined ? {} : JSON.parse(files) }))
+        { yaml: text, files: { type: 'string' }, ...(kind === 'operation' ? { application: { type: 'string' } } : {}) },
+        ({ yaml, files, application }) => drafts.stage({
+          kind, yaml, files: files === undefined ? {} : JSON.parse(files),
+          ...(kind === 'operation' && application !== undefined ? { application } : {}),
+        }))
     }
     tool('workflow_draft_status', 'Read draft status and its acceptance receipt.', { id: text }, ({ id }) => drafts.status(id))
   })

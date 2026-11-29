@@ -1,0 +1,37 @@
+schemaVersion: 2
+kind: resolved
+id: log-templates
+application: log-analysis
+info:
+  description: Parse a log and rank its Drain templates.
+entry: parse
+inputs:
+  type: object
+  properties:
+    file:
+      type: string
+      minLength: 1
+  required:
+  - file
+  additionalProperties: false
+workflow:
+- id: parse
+  operation: drain-parse-log
+  inputs:
+    file:
+      workflowInput: /file
+  hyperparameters:
+    log_format: '<Level>: <Content>'
+    depth: 4
+    st: 0.4
+  transitions:
+  - to: rank
+    inputs:
+      templatesFile:
+        output: /templatesFile
+- id: rank
+  operation: get-log-templates
+  hyperparameters:
+    limit: 10
+    sort_by: Occurrences
+    order: desc
