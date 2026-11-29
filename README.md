@@ -41,7 +41,9 @@ Set execution limits under `hyperparameters.limits`. Set `run` for the whole run
 
 ## Use dsh Web and model access
 
-Build a verified dsh installation from the pinned fork archives:
+For an approved shared release, install from private GitHub Packages with `npm ci` and run `npm run build`. Set up npm read access for the `@ankdesh` scope. The release pin in `harness.lock.json` identifies the tested dsh release. Keep the previous pin and lockfile to restore the previous installation.
+
+For local development before adoption, build a verified dsh installation from the pinned fork archives:
 
 ```sh
 release_dir="$PWD/.workflow-state/consumer"
