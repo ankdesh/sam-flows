@@ -29,6 +29,15 @@ node scripts/launch.mjs workflow-runner run preview.resolved.yaml
 
 Use the supplied template. The model uses the prompt and optional context to generate a parser. Resolution saves the program and its reference. The ordinary runner can run this resolved workflow without making a model call.
 
+Enable the `amazon-bedrock` provider in the `workflow-runner-ai` dsh profile. Start the profile once to create its files. Add this entry to its `cordis.patch.yml`. Keep the AWS credentials in the host environment.
+
+```yaml
+- id: llm-pi-ai
+  config:
+    providers:
+      amazon-bedrock: {}
+```
+
 ```sh
 export AWS_REGION=us-east-1
 export WORKFLOW_MODEL_PROVIDER=amazon-bedrock
