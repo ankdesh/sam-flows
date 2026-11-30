@@ -9,14 +9,24 @@
   "scripts": {
     "build": "tsc && node scripts/build-executors.mjs",
     "test": "npm run build && node --test --test-isolation=none test/*.test.mjs executors/*/*.test.mjs",
-    "test:conformance": "node --test test/conformance/*.test.mjs"
+    "test:conformance": "node --test test/conformance/*.test.mjs",
+    "build:editor": "npm run build && vite build --config editor/vite.config.js",
+    "editor": "node lib/editor/server.js",
+    "test:editor": "playwright test --config editor/playwright.config.js"
   },
   "dependencies": {
+    "@xyflow/react": "12.8.4",
     "ajv": "8.20.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
     "yaml": "2.9.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.61.1",
     "@types/node": "24.13.3",
-    "typescript": "6.0.3"
+    "@types/react": "18.3.20",
+    "@types/react-dom": "18.3.6",
+    "typescript": "6.0.3",
+    "vite": "6.4.6"
   }
 }

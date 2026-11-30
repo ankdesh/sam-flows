@@ -49,10 +49,16 @@ async function waitFor(check) {
 for (const host of ['dsh', 'python']) {
   test(host + ' runs the shared workflow, fan-out, join, and back edge', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'sam-conformance-'))
+    const exampleCopy = join(directory, 'definitions')
+    cpSync(example, exampleCopy, { recursive: true })
+    const withLayout = join(exampleCopy, 'resolved.yaml')
+    const definition = JSON.parse(readFileSync(withLayout, 'utf8'))
+    definition.layout = { parse: { x: -130, y: 37 }, metrics: { x: 481.5, y: 92 } }
+    writeFileSync(withLayout, JSON.stringify(definition))
     const daemon = cli(host, directory, ['serve'])
     try {
       const [first, second] = await Promise.all(['normal', 'alternate'].map(name =>
-        ok(host, directory, ['run', workflow, '--inputs', inputs(name), '--queue'])))
+        ok(host, directory, ['run', withLayout, '--inputs', inputs(name), '--queue'])))
       const runs = await Promise.all([first, second].map(run =>
         waitFor(async () => {
           const current = await ok(host, directory, ['status', run.id])
@@ -64,6 +70,7 @@ for (const host of ['dsh', 'python']) {
       assert.match(runs[0].executions.at(-1).outputs.text, /Successful requests: 2 .*20 ms/)
       assert.match(runs[1].executions.at(-1).outputs.text, /Successful requests: 1 .*11 ms/)
       for (const run of runs) {
+        assert(!Object.hasOwn(run.workflow, 'layout'))
         const events = await ok(host, directory, ['events', run.id])
         assert.deepEqual(events.map(event => event.sequence), events.map((_, index) => index + 1))
         assert(events.filter(event => event.type === 'step.ready' && event.stepId === 'report')

@@ -180,6 +180,7 @@ def inspect(path):
     if not isinstance(document, dict) or document.get("schemaVersion") != 2:
         raise WorkflowError("WORKFLOW_VERSION", "Use workflow YAML v2. Open v1 workflows with the v1 checkout.")
     check(schema("workflow"), document, "workflow")
+    document.pop("layout", None)
     operations, _ = read_catalog()
     steps = {step["id"]: step for step in document["workflow"]}
     if len(steps) != len(document["workflow"]):

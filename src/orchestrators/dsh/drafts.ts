@@ -5,18 +5,24 @@ import { problem } from '../../contracts/types.js'
 import { canonical } from '../../contracts/validation.js'
 import { atomicWrite } from '../../host/files.js'
 import { type CatalogV2, type Executor, type Operation, check, digest, schema, validateExecutor, validateOperation, yaml } from '../../core/catalog.js'
-import { inspect } from '../../core/definition.js'
+import { inspect, readWorkflow } from '../../core/definition.js'
 import { buildExecutor, buildSources } from '../../workers/build.js'
 
 type Draft = {kind: 'workflow' | 'operation' | 'executor'; yaml: string; files?: Record<string, string>}
 type Staged = {id: string; digest: string; revision: string; draft: Draft}
 
-function tree(path: string): unknown {
+function tree(path: string, workflows = false): unknown {
   if (!existsSync(path)) return null
   const stat = lstatSync(path)
-  if (stat.isFile()) return digest(readFileSync(path))
+  if (stat.isFile()) {
+    const source = readFileSync(path)
+    if (workflows && /\.ya?ml$/i.test(path)) {
+      try { return digest(canonical(readWorkflow(source.toString()).workflow)) } catch { /* Hash invalid drafts as bytes. */ }
+    }
+    return digest(source)
+  }
   if (!stat.isDirectory()) problem('DRAFT_FILE', 'Expected a regular file or directory: ' + path)
-  return readdirSync(path).filter(name => !name.startsWith('.')).sort().map(name => [name, tree(join(path, name))])
+  return readdirSync(path).filter(name => !name.startsWith('.')).sort().map(name => [name, tree(join(path, name), workflows)])
 }
 
 export class DraftsV2 {
@@ -50,7 +56,7 @@ export class DraftsV2 {
     return join(this.catalog.directory, draft.kind + 's', manifest.id)
   }
   private revision(): string {
-    return digest(JSON.stringify([tree(join(this.workspace, 'workflows')), tree(join(this.catalog.directory, 'operations')),
+    return digest(JSON.stringify([tree(join(this.workspace, 'workflows'), true), tree(join(this.catalog.directory, 'operations')),
       tree(join(this.catalog.directory, 'executors'))]))
   }
   stage(draft: Draft) {

@@ -1,0 +1,192 @@
+import { mkdirSync, readdirSync, readFileSync, lstatSync, existsSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { stringify } from 'yaml'
+import { diagnostic, problem } from '../contracts/types.js'
+import { canonical } from '../contracts/validation.js'
+import { atomicWrite, fingerprint } from '../host/files.js'
+import { CatalogV2, check, schema } from '../core/catalog.js'
+import { inspect, readWorkflow, type Workflow } from '../core/definition.js'
+import { graphDiagnostics, type Contract } from './graph.js'
+
+export type Layout = Record<string, { x: number; y: number }>
+export type Draft = { workflow: Workflow; layout: Layout; review?: string[] }
+type DraftRecord = Draft & { savedRevision: string | null; savedLayout: Layout; acceptedProposals?: string[] }
+const identifier = /^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/
+const keyPattern = /^(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.ya?ml$/i
+const hash = (value: unknown) => fingerprint(canonical(value))
+export const semanticRevision = (workflow: Workflow) => hash(workflow)
+export const yamlText = (draft: Draft) => stringify(
+  Object.keys(draft.layout).length ? { ...draft.workflow, layout: draft.layout } : draft.workflow,
+  { aliasDuplicateObjects: false },
+)
+
+export function checkDraftWorkflow(workflow: Workflow) {
+  if (Object.hasOwn(workflow, 'layout')) problem('EDITOR_LAYOUT', 'Send layout outside the workflow draft.')
+  if (!Array.isArray(workflow.workflow)) problem('EDITOR_DRAFT', 'Provide an array of workflow steps.')
+  check(schema('workflow'), {
+    ...workflow, entry: workflow.entry || 'Pending', workflow: workflow.workflow.length ? workflow.workflow :
+      [{ id: 'Pending', operation: 'Pending' }],
+  }, 'workflow draft')
+  if (new Set(workflow.workflow.map(step => step.id)).size !== workflow.workflow.length) problem('STEP_DUPLICATE', 'Choose a unique step ID.')
+}
+
+function positions(value: unknown, workflow: Workflow): Layout {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const result: [string, { x: number; y: number }][] = []
+  const list = value as Layout
+  for (const { id } of workflow.workflow) {
+    const position = Object.hasOwn(list, id) ? list[id] : undefined
+    if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
+      result.push([id, { x: position.x, y: position.y }])
+    }
+  }
+  return Object.fromEntries(result)
+}
+
+export class Drafts {
+  constructor(readonly workspace: string, readonly state: string, readonly catalog: CatalogV2) {
+    mkdirSync(workspace, { recursive: true })
+    mkdirSync(state, { recursive: true, mode: 0o700 })
+  }
+
+  path(key: string): string {
+    if (!keyPattern.test(key)) problem('WORKFLOW_KEY', 'Select a workflow within the workspace.')
+    let path = this.workspace
+    for (const part of key.split('/')) {
+      path = join(path, part)
+      if (existsSync(path) && lstatSync(path).isSymbolicLink()) problem('WORKFLOW_KEY', 'Select a regular workflow path.')
+    }
+    return path
+  }
+
+  private recordPath(key: string) { return join(this.state, hash(key).slice(7) + '.json') }
+  private write(key: string, record: DraftRecord) { atomicWrite(this.recordPath(key), JSON.stringify({ key, ...record })) }
+
+  keys(): string[] {
+    const keys = new Set<string>()
+    const walk = (directory: string, prefix: string) => {
+      for (const item of readdirSync(directory, { withFileTypes: true })) {
+        if (item.name.startsWith('.')) continue
+        const key = prefix + item.name
+        if (item.isDirectory()) walk(join(directory, item.name), key + '/')
+        if (item.isFile() && keyPattern.test(key)) {
+          try { readWorkflow(readFileSync(this.path(key), 'utf8')); keys.add(key) } catch { /* Other YAML files are not workflow documents. */ }
+        }
+      }
+    }
+    walk(this.workspace, '')
+    for (const file of readdirSync(this.state)) {
+      if (/^[0-9a-f]{64}\.json$/.test(file)) keys.add(JSON.parse(readFileSync(join(this.state, file), 'utf8')).key)
+    }
+    return [...keys].sort()
+  }
+
+  create(key: string, id: string) {
+    const path = this.path(key)
+    if (!identifier.test(id)) problem('WORKFLOW_ID', 'Enter a valid workflow ID.')
+    if (existsSync(path) || existsSync(this.recordPath(key))) problem('WORKFLOW_EXISTS', 'Choose another workflow file.')
+    const workflow: Workflow = {
+      schemaVersion: 2, kind: 'template', id, info: {}, entry: '',
+      inputs: { type: 'object', properties: {}, additionalProperties: false }, workflow: [],
+    }
+    this.write(key, { workflow, layout: {}, savedRevision: null, savedLayout: {} })
+    return this.get(key)
+  }
+
+  private disk(key: string) {
+    const path = this.path(key)
+    if (!existsSync(path)) return
+    const { workflow, layout } = readWorkflow(readFileSync(path, 'utf8'))
+    return { workflow, layout: positions(layout, workflow) }
+  }
+
+  private load(key: string): DraftRecord {
+    const disk = this.disk(key)
+    const current = disk ? semanticRevision(disk.workflow) : null
+    const path = this.recordPath(key)
+    if (!existsSync(path)) {
+      if (!disk) problem('UNKNOWN_WORKFLOW', 'Open or create the workflow first.')
+      return { ...disk, savedRevision: current, savedLayout: disk.layout }
+    }
+    const record = JSON.parse(readFileSync(path, 'utf8')) as DraftRecord
+    if (current !== record.savedRevision) {
+      const draftRevision = semanticRevision(record.workflow)
+      if (!disk || (draftRevision !== current && draftRevision !== record.savedRevision)) {
+        problem('STALE_SOURCE', 'The saved YAML changed while this draft had unsaved edits.')
+      }
+      const replaced = { ...disk, savedRevision: current, savedLayout: disk.layout, acceptedProposals: record.acceptedProposals }
+      this.write(key, replaced)
+      return replaced
+    }
+    if (disk && hash(record.savedLayout) !== hash(disk.layout) && hash(record.layout) === hash(record.savedLayout)) {
+      return { ...record, layout: disk.layout, savedLayout: disk.layout }
+    }
+    return record
+  }
+
+  private snapshot(key: string, record: DraftRecord) {
+    const { workflow, layout, review = [], savedRevision, savedLayout } = record
+    return {
+      key, workflow, layout, review, savedRevision,
+      revision: semanticRevision(workflow),
+      version: hash({ workflow, layout, review }),
+      dirty: savedRevision !== semanticRevision(workflow) || hash(layout) !== hash(savedLayout),
+    }
+  }
+
+  get(key: string) { return this.snapshot(key, this.load(key)) }
+
+  update(key: string, draft: Draft, version: string, acceptedProposal?: string) {
+    const record = this.load(key)
+    if (version !== this.snapshot(key, record).version) problem('STALE_DRAFT', 'Reopen the workflow before applying this edit.')
+    const { workflow } = draft
+    checkDraftWorkflow(workflow)
+    const review = draft.review ?? []
+    if (!Array.isArray(review) || review.some(item => typeof item !== 'string')) problem('REVIEW', 'Expected transition references.')
+    const updated = { ...record, workflow, layout: positions(draft.layout, workflow), review }
+    if (acceptedProposal) updated.acceptedProposals = [...(record.acceptedProposals ?? []), acceptedProposal]
+    this.write(key, updated)
+    return this.snapshot(key, updated)
+  }
+
+  wasAccepted(key: string, proposalId: string) {
+    return this.load(key).acceptedProposals?.includes(proposalId) ?? false
+  }
+
+  save(key: string, version: string) {
+    const record = this.load(key)
+    const snapshot = this.snapshot(key, record)
+    if (version !== snapshot.version) problem('STALE_DRAFT', 'Reopen the workflow before saving.')
+    const path = this.path(key)
+    const source = yamlText(record)
+    inspect(source, this.catalog, dirname(path))
+    const diagnostics = graphDiagnostics(record.workflow, this.contracts().operations, record.review)
+    if (diagnostics.length) problem('INVALID_GRAPH', diagnostics[0].message, diagnostics[0].target)
+    const disk = this.disk(key)
+    if (disk && hash(disk.layout) !== hash(record.savedLayout)) problem('STALE_LAYOUT', 'The saved layout changed. Reopen the workflow before saving.')
+    mkdirSync(dirname(path), { recursive: true })
+    atomicWrite(path, source)
+    const saved = { ...record, savedRevision: snapshot.revision, savedLayout: record.layout }
+    this.write(key, saved)
+    return this.snapshot(key, saved)
+  }
+
+  saved(key: string, revision: string) {
+    const path = this.path(key)
+    if (!existsSync(path)) problem('SAVE_REQUIRED', 'Save the workflow first.')
+    const source = readFileSync(path, 'utf8')
+    const workflow = inspect(source, this.catalog, dirname(path))
+    if (semanticRevision(workflow) !== revision) problem('STALE_SOURCE', 'The saved workflow changed. Open the latest revision.')
+    return { path, source, workflow }
+  }
+
+  contracts() {
+    const { operations, executors } = this.catalog.read()
+    return {
+      operations: [...operations.values()].map(({ directory: _, ...operation }) => operation as Contract),
+      executors: [...executors.values()].map(({ directory: _, ...executor }) => executor),
+    }
+  }
+}
+
+export const editorWorkspace = () => resolve(process.env.WORKFLOW_EDITOR_WORKSPACE ?? 'applications')

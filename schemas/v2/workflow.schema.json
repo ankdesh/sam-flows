@@ -1,6 +1,7 @@
 {
   "type": "object",
   "properties": {
+    "layout": {},
     "schemaVersion": {
       "const": 2
     },

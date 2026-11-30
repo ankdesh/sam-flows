@@ -45,13 +45,18 @@ export function verifyPrograms(parameters: Values, directory: string): void {
   }
 }
 
-export function inspect(source: string, catalog: CatalogV2, directory?: string, pendingFiles = false): Workflow {
+export function readWorkflow(source: string): { workflow: Workflow; layout: unknown } {
   const value = yaml(source)
   if (!value || typeof value !== 'object' || !('schemaVersion' in value) || value.schemaVersion !== 2) {
     problem('WORKFLOW_VERSION', 'Use workflow YAML v2. Open v1 workflows with the v1 checkout.')
   }
   check(schema('workflow'), value, 'workflow')
-  const workflow = value as Workflow
+  const { layout, ...workflow } = value as Workflow & { layout?: unknown }
+  return { workflow, layout }
+}
+
+export function inspect(source: string, catalog: CatalogV2, directory?: string, pendingFiles = false): Workflow {
+  const { workflow } = readWorkflow(source)
   const { operations } = catalog.read()
   const steps = new Map(workflow.workflow.map(step => [step.id, step]))
   if (steps.size !== workflow.workflow.length) problem('STEP_DUPLICATE', 'Duplicate step ID.')
@@ -144,7 +149,8 @@ export async function resolveWorkflowV2(
     step.derivedParameters = resolved
   }
   workflow.kind = 'resolved'
-  const encoded = stringify(workflow, { aliasDuplicateObjects: false })
+  const { layout } = readWorkflow(source)
+  const encoded = stringify(layout === undefined ? workflow : { ...workflow, layout }, { aliasDuplicateObjects: false })
   const directory = dirname(output)
   inspect(encoded, catalog, directory, true)
   for (const [path, program] of files) {
