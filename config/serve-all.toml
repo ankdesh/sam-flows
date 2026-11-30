@@ -1,0 +1,12 @@
+# Common overrides for scripts/serve-all.sh. Paths are relative to this file.
+# services = ["editor", "assistant"]
+# service_config = "services.json"
+# launcher_state = "../.workflow-state/serve-all"
+# port_range = "5174-5190"
+# host = "127.0.0.1"
+# workspace = "../applications"
+
+# Pin listeners, including when using a port range.
+# [ports]
+# editor = 5174
+# assistant = 5175

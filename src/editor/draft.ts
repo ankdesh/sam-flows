@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, lstatSync, existsSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { stringify } from 'yaml'
 import { diagnostic, problem } from '../contracts/types.js'
 import { canonical } from '../contracts/validation.js'
@@ -8,7 +8,7 @@ import { CatalogV2, check, schema } from '../core/catalog.js'
 import { inspect, readWorkflow, type Workflow } from '../core/definition.js'
 import { graphDiagnostics, type Contract } from './graph.js'
 
-export type Layout = Record<string, { x: number; y: number }>
+export type Layout = Record<string, { x: number; y: number; label?: string }>
 export type Draft = { workflow: Workflow; layout: Layout; review?: string[] }
 type DraftRecord = Draft & { savedRevision: string | null; savedLayout: Layout; acceptedProposals?: string[] }
 const identifier = /^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/
@@ -32,12 +32,19 @@ export function checkDraftWorkflow(workflow: Workflow) {
 
 function positions(value: unknown, workflow: Workflow): Layout {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
-  const result: [string, { x: number; y: number }][] = []
+  const result: [string, Layout[string]][] = []
+  const names = new Set<string>()
   const list = value as Layout
   for (const { id } of workflow.workflow) {
     const position = Object.hasOwn(list, id) ? list[id] : undefined
     if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
-      result.push([id, { x: position.x, y: position.y }])
+      const entry: Layout[string] = { x: position.x, y: position.y }
+      const label = typeof position.label === 'string' ? position.label.trim() : ''
+      if (label && label.length <= 80 && !/[\x00-\x1f\x7f]/.test(label) && !names.has(label.toLowerCase())) {
+        names.add(label.toLowerCase())
+        entry.label = label
+      }
+      result.push([id, entry])
     }
   }
   return Object.fromEntries(result)
@@ -81,8 +88,10 @@ export class Drafts {
     return [...keys].sort()
   }
 
-  create(key: string, id: string) {
+  create(key: string, id?: string) {
     const path = this.path(key)
+    const stem = basename(key).replace(/\.ya?ml$/i, '')
+    id ??= (/^[a-zA-Z]/.test(stem) ? stem : 'workflow-' + stem).slice(0, 80)
     if (!identifier.test(id)) problem('WORKFLOW_ID', 'Enter a valid workflow ID.')
     if (existsSync(path) || existsSync(this.recordPath(key))) problem('WORKFLOW_EXISTS', 'Choose another workflow file.')
     const workflow: Workflow = {

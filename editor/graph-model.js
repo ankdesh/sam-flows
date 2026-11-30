@@ -1,6 +1,9 @@
 export const stepKey = id => ({ kind: 'step', id })
 export const edgeKey = id => ({ kind: 'edge', id })
 export const humanize = id => id.replaceAll('-', ' ').replace(/^./, first => first.toUpperCase())
+export const filename = key => key.split('/').at(-1)
+export const folder = key => key.split('/').slice(0, -1).join('/')
+export const labelKey = label => label.trim().toLowerCase()
 export const edgeId = (source, index) => source + ':' + index
 export const edgeParts = id => {
   const [source, index] = id.split(':')
@@ -10,6 +13,41 @@ export const stepAt = (draft, id) => draft.workflow.workflow.find(step => step.i
 export const transitionAt = (draft, id) => {
   const [source, index] = edgeParts(id)
   return stepAt(draft, source)?.transitions?.[index]
+}
+
+function uniqueLabel(base, used) {
+  let name = base.slice(0, 80)
+  for (let number = 2; used.has(labelKey(name)); number++) {
+    const suffix = ' ' + number
+    name = base.slice(0, 80 - suffix.length) + suffix
+  }
+  return name
+}
+
+export function stepLabels(workflow, layout = {}) {
+  const used = new Set()
+  const labels = new Map()
+  for (const step of workflow.workflow) {
+    const label = layout[step.id]?.label
+    if (label && !used.has(labelKey(label))) {
+      labels.set(step.id, label)
+      used.add(labelKey(label))
+    }
+  }
+  for (const step of workflow.workflow) {
+    if (labels.has(step.id)) continue
+    const label = uniqueLabel(humanize(step.operation), used)
+    labels.set(step.id, label)
+    used.add(labelKey(label))
+  }
+  return labels
+}
+
+export const stepLabel = (draft, id) => draft.layout[id]?.label ?? stepLabels(draft.workflow, draft.layout).get(id) ?? 'Missing step'
+
+export function nextStepLabel(draft, base) {
+  const used = new Set([...stepLabels(draft.workflow, draft.layout).values()].map(labelKey))
+  return uniqueLabel(base, used)
 }
 
 export function arrange(workflow) {
@@ -121,20 +159,4 @@ export function removeSteps(draft, ids) {
   draft.workflow.workflow = draft.workflow.workflow.filter(step => !ids.has(step.id))
   if (ids.has(draft.workflow.entry)) draft.workflow.entry = ''
   for (const id of ids) delete draft.layout[id]
-}
-
-export function renameStep(draft, from, to) {
-  stepAt(draft, from).id = to
-  if (draft.workflow.entry === from) draft.workflow.entry = to
-  for (const step of draft.workflow.workflow) {
-    for (const route of step.transitions ?? []) if (route.to === from) route.to = to
-  }
-  if (Object.hasOwn(draft.layout, from)) {
-    Object.defineProperty(draft.layout, to, { value: draft.layout[from], enumerable: true, configurable: true, writable: true })
-    delete draft.layout[from]
-  }
-  draft.review = (draft.review ?? []).map(id => {
-    const [source, index] = edgeParts(id)
-    return source === from ? edgeId(to, index) : id
-  })
 }

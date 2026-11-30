@@ -27,7 +27,7 @@ export function graphDiagnostics(workflow: Workflow, operations: Contract[], rev
       const absent = step.join.required.filter(key => !supplied.has(key))
       const unjoined = (catalog.get(step.operation)?.inputs.required ?? []).filter(key => !step.join!.required.includes(key))
       if (absent.length || unjoined.length) problems.push({
-        target: step.id, message: `Join ${step.id} needs inputs ${[...new Set([...absent, ...unjoined])].join(', ')}.`,
+        target: step.id, message: `Join needs inputs ${[...new Set([...absent, ...unjoined])].join(', ')}.`,
       })
     }
     const transitions = step.transitions ?? []

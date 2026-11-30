@@ -10,3 +10,6 @@ __pycache__/
 /editor-dist/
 /playwright-report/
 /test-results/
+
+/python/*.egg-info/
+/python/build/

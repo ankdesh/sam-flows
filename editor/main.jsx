@@ -8,19 +8,22 @@ import { api } from './api.js'
 import Canvas from './canvas.jsx'
 import { StepInspector, TransitionInspector, WorkflowSettings } from './inspector.jsx'
 import { Dialog, ProposalPanel, RunPanel } from './panels.jsx'
+import { ActionMenu } from './menu.jsx'
 import {
-  addTransition, arrange, edgeKey, edgeParts, humanize, nextStepId, reconnect, removeSteps, removeTransition,
-  renameStep, reviewEdge, stepAt, stepKey, transitionAt,
+  addTransition, arrange, edgeKey, edgeParts, filename, folder, humanize, labelKey, nextStepId, nextStepLabel,
+  reconnect, removeSteps, removeTransition, reviewEdge, stepAt, stepKey, stepLabel, stepLabels, transitionAt,
 } from './graph-model.js'
 
-const draftFrom = snapshot => {
-  const layout = arrange(snapshot.workflow)
-  return { workflow: snapshot.workflow, layout: { ...layout, ...snapshot.layout }, review: snapshot.review }
+const draftFrom = (snapshot, previous = {}) => {
+  const arranged = arrange(snapshot.workflow)
+  const layout = Object.fromEntries(snapshot.workflow.workflow.map(({ id }) =>
+    [id, { ...arranged[id], ...previous[id], ...snapshot.layout[id] }]))
+  for (const [id, label] of stepLabels(snapshot.workflow, layout)) layout[id].label = label
+  return { workflow: snapshot.workflow, layout, review: snapshot.review }
 }
 const graphState = draft => JSON.stringify(draft)
-const stepIdPattern = /^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/
 const defaultGrant = key => api.grant(key)
-const views = { workflow: 'Workflow', catalog: 'Catalog', run: 'Resolve & run', assistant: 'Assistant review', yaml: 'YAML preview' }
+const views = { workflow: 'Workflow', catalog: 'Catalog', run: 'Resolve & run', assistant: 'Assistant review' }
 
 export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
   const [catalog, setCatalog] = useState(null)
@@ -137,6 +140,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
       if (current.current && !await flush() && !reload) return
       install(await api.open(key))
       queue.current = Promise.resolve(true)
+      return true
     } catch (error) { setError(error.message) } finally { setBusy(false) }
   }
 
@@ -177,8 +181,9 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     let target
     change(next => {
       const id = nextStepId(next, operation)
+      const label = nextStepLabel(next, humanize(operation))
       next.workflow.workflow.push({ id, operation })
-      next.layout[id] = position
+      next.layout[id] = { ...position, label }
       if (!next.workflow.entry) next.workflow.entry = id
       target = source ? edgeKey(addTransition(next, source, id)) : stepKey(id)
     })
@@ -201,7 +206,11 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
   }
 
   function move(positions) {
-    change(next => { next.layout = { ...next.layout, ...positions } })
+    change(next => {
+      for (const [id, { x, y }] of Object.entries(positions)) {
+        next.layout[id] = { ...next.layout[id], x, y }
+      }
+    })
   }
 
   function remove(target) {
@@ -245,8 +254,9 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
         const id = nextStepId(current.current, step.id)
         change(next => {
           const { transitions: _, ...copy } = structuredClone(step)
+          const label = nextStepLabel(next, from.label)
           next.workflow.workflow.push({ ...copy, id })
-          next.layout[id] = { x: from.x + 45, y: from.y + 55 }
+          next.layout[id] = { x: from.x + 45, y: from.y + 55, label }
         })
         select(stepKey(id))
       } },
@@ -273,10 +283,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
   const canSave = draft && !busy && !diagnostics.length && !Object.keys(invalid).some(key => !key.startsWith('run/'))
   const accept = snapshot => {
     const before = current.current
-    const next = draftFrom(snapshot)
-    for (const step of snapshot.workflow.workflow) {
-      if (Object.hasOwn(before.layout, step.id) && !Object.hasOwn(snapshot.layout, step.id)) next.layout[step.id] = before.layout[step.id]
-    }
+    const next = draftFrom(snapshot, before.layout)
     if (graphState(before) !== graphState(next)) {
       history.current.past.push(before)
       history.current.future = []
@@ -290,15 +297,35 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
 
   return <main className="app">
     <header className="mast">
-      <div className="identity"><span className="brand" aria-hidden="true">◇</span><div>
-        <p className="kicker">Sam-flows</p><h1>{draft?.workflow.info.description || (draft ? humanize(draft.workflow.id) : 'Workflow editor')}</h1>
-      </div></div>
+      <div className="identity">
+        <span className="brand" aria-hidden="true">◇</span>
+        <div><strong>Sam-flows</strong><span className="app-subtitle">Workflow editor</span></div>
+      </div>
+      <nav className="menubar" aria-label="Editor menu">
+        <ActionMenu label="File" items={[
+          { label: 'New workflow', disabled: !catalog, run: () => setDialog({ kind: 'new' }) },
+          { label: 'Open workflow', disabled: !catalog, run: () => { setDialog({ kind: 'open' }); void reload().catch(problem => setError(problem.message)) } },
+          { label: 'Save', disabled: !canSave, run: save },
+          { label: 'YAML preview', disabled: !draft, run: () => enter('yaml') },
+        ]} />
+        <ActionMenu label="Edit" items={[
+          { label: 'Undo', disabled: !history.current.past.length, run: () => undo() },
+          { label: 'Redo', disabled: !history.current.future.length, run: () => undo(true) },
+          { label: 'Workflow settings', disabled: !draft, run: () => { setView('workflow'); select({ kind: 'workflow' }) } },
+        ]} />
+        <ActionMenu label="View" items={[
+          { label: 'Workflow', disabled: !draft, run: () => setView('workflow') },
+          { label: 'Fit view', disabled: !draft, run: () => { setView('workflow'); fit(count => count + 1) } },
+          { label: snap ? 'Turn off snap to grid' : 'Snap to grid', disabled: !draft, run: () => setSnap(!snap) },
+        ]} />
+        <ActionMenu label="Help" items={[{ label: 'Keyboard shortcuts', run: () => setDialog({ kind: 'shortcuts' }) }]} />
+      </nav>
       <div className="file-actions">
-        <label className="workflow-select"><span>Open workflow</span>
-          <select value={saved?.key ?? ''} disabled={busy} onChange={event => open(event.target.value)}>
-            <option value="" disabled>Choose a workflow</option>{keys.map(key => <option key={key}>{key}</option>)}
-          </select></label>
-        <button onClick={() => setDialog({ kind: 'new' })}>New workflow</button>
+        <div className="document-name" title={saved?.key}>
+          <h1>{saved ? filename(saved.key) : 'Workflow editor'}</h1>
+          {saved && <p>{folder(saved.key) || 'Workspace'}</p>}
+        </div>
+        {saved && <div className="draft-status" aria-live="polite">{pending ? 'Updating draft…' : saved.dirty ? 'Unsaved draft' : 'Saved'}</div>}
         <button className="primary" disabled={!canSave} onClick={save}>Save</button>
       </div>
     </header>
@@ -306,12 +333,12 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     {draft && catalog ? <>
       <nav className="tabs navigation" aria-label="Editor views">{Object.entries(views).map(([id, name]) =>
         <button key={id} aria-pressed={id === view} onClick={() => enter(id)}>{name}</button>)}
-        <span className="draft-status" aria-live="polite">{pending ? 'Updating draft…' : saved.dirty ? 'Unsaved draft' : 'Saved'}<span>{draft.workflow.kind}</span></span>
+        <span className="draft-status"><span>{draft.workflow.kind === 'template' ? 'Template' : 'Resolved workflow'}</span></span>
       </nav>
       {view === 'workflow' && <div className="workspace">
         <section className="workbench">
           <div className="canvas-toolbar">
-            <div><h2>Workflow graph</h2><p className="muted"><code>{draft.workflow.id}</code> · v2</p></div>
+            <h2>Workflow graph</h2>
             <div className="actions">
               <button onClick={() => place(null)}>Add step</button>
               <button onClick={() => menus(null)[1].run()}>Arrange</button>
@@ -328,23 +355,21 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
             <button onClick={() => select({ kind: 'workflow' })}>Workflow settings</button>
             {diagnostics.length > 0 && <details className="diagnostics"><summary>{diagnostics.length} to review</summary>
               {diagnostics.map((issue, index) => <button key={index} onClick={() => select(issue.target.includes(':') ? edgeKey(issue.target) :
-                issue.target === 'workflow' ? { kind: 'workflow' } : stepKey(issue.target))}>{issue.message}</button>)}</details>}
+                issue.target === 'workflow' ? { kind: 'workflow' } : stepKey(issue.target))}>{issue.target !== 'workflow' && <strong>{issue.target.includes(':') ? stepLabel(draft, edgeParts(issue.target)[0]) + ' · transition' : stepLabel(draft, issue.target)} </strong>}{issue.message}</button>)}</details>}
             <details className="diagnostics"><summary>Transitions</summary>
               {draft.workflow.workflow.flatMap(step => (step.transitions ?? []).map((route, index) =>
                 <button key={step.id + ':' + index} onClick={() => select(edgeKey(step.id + ':' + index))}>
-                  {step.id} → {route.to} · {index + 1}</button>))}</details>
+                  {stepLabel(draft, step.id)} → {stepLabel(draft, route.to)} · {index + 1}</button>))}</details>
           </div>
         </section>
         <aside className="inspector" aria-label="Right inspector">
-          {isSelected && selected.kind !== 'workflow' && <details className="inspector-actions">
-            <summary>{selected.kind === 'step' ? 'Step actions' : 'Transition actions'}</summary>
-            <div className="actions">{menus(selected).map(item => <button key={item.label} disabled={item.disabled} onClick={item.run}>{item.label}</button>)}</div>
-          </details>}
+          <div className="inspector-toolbar"><span>Inspector</span>
+            {isSelected && selected.kind !== 'workflow' && <ActionMenu label="Options" items={menus(selected)} />}
+          </div>
           {isSelected && selected.kind === 'step' ? <StepInspector key={selected.id} draft={draft} selected={selected.id}
             catalog={catalog} change={change} errors={errors} select={select} diagnostics={diagnostics} /> :
             isSelected && selected.kind === 'edge' ? <TransitionInspector key={selected.id} draft={draft} selected={selected.id}
               catalog={catalog} change={change} errors={errors} diagnostics={diagnostics}
-              openReconnect={() => setDialog({ kind: 'reconnect', id: selected.id })}
               review={draft.review?.includes(selected.id) ? () => change(next => reviewEdge(next, selected.id, false)) : undefined} /> :
               <WorkflowSettings draft={draft} change={change} errors={errors} />}
         </aside>
@@ -359,7 +384,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
             <summary>{humanize(key)}</summary><pre>{JSON.stringify(catalogOperation[key], null, 2)}</pre></details>)}
         </section>}
       </div>}
-      <div hidden={view !== 'run'}><RunPanel key={saved.key} saved={saved} available={!pending && !saved.dirty && Boolean(saved.savedRevision)}
+      <div hidden={view !== 'run'}><RunPanel key={saved.key} saved={saved} catalog={catalog} available={!pending && !saved.dirty && Boolean(saved.savedRevision)}
         action={flush} errors={errors} install={snapshot => install(snapshot, true)} /></div>
       {view === 'assistant' && <ProposalPanel key={saved.key} draft={saved} refresh={flush} accept={accept}
         grant={async () => { const snapshot = await flush(); return snapshot && openAssistant(snapshot.key) }} />}
@@ -371,41 +396,74 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
         .map(operation => <button key={operation.id} onClick={() => add(operation.id, dialog.position, dialog.source)}>
           <span>{humanize(operation.id)}</span><code>{operation.executor}</code></button>)}</div>
     </Dialog>}
+    {dialog?.kind === 'open' && <Dialog title="Open workflow" close={() => setDialog(null)}>
+      <label className="field"><span>Search workflows</span><input autoFocus value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <div className="file-list">{keys.filter(key => key.toLowerCase().includes(search.trim().toLowerCase())).map(key =>
+        <button key={key} disabled={busy} onClick={async () => { if (await open(key)) setDialog(null) }}>
+          <strong>{filename(key)}</strong><span>{folder(key) || 'Workspace'}</span>
+        </button>)}</div>
+      {!keys.some(key => key.toLowerCase().includes(search.trim().toLowerCase())) && <p className="muted">No workflows found.</p>}
+    </Dialog>}
     {dialog?.kind === 'new' && <Dialog title="New workflow" close={() => setDialog(null)}>
-      <FormError onSubmit={async data => {
-        const id = data.get('id')
-        const key = data.get('key') || 'workflows/' + id + '.template.yaml'
+      <NewWorkflowForm create={async key => {
         if (current.current && !await flush()) throw Error('Resolve the pending draft error before opening another workflow.')
-        install(await api.create(key, id))
+        install(await api.create(key))
         setDialog(null)
-      }}>
-        <label className="field"><span>Workflow ID</span><input name="id" required pattern={stepIdPattern.source} /></label>
-        <label className="field"><span>Workspace file</span><input name="key" placeholder="workflows/<id>.template.yaml" /></label>
-        <button className="primary">Create workflow</button>
-      </FormError>
+      }} />
     </Dialog>}
     {dialog?.kind === 'rename' && <Dialog title="Rename step" close={() => setDialog(null)}>
       <FormError onSubmit={data => {
-        const id = data.get('id')
-        if (id !== dialog.id && stepAt(current.current, id)) throw Error('Choose a unique step ID.')
-        if (id !== dialog.id) change(next => renameStep(next, dialog.id, id))
-        select(stepKey(id))
+        const name = data.get('name').trim()
+        if (!name || name.length > 80 || /[\x00-\x1f\x7f]/.test(name)) throw Error('Enter a step name of 1 to 80 characters.')
+        if (draft.workflow.workflow.some(step => step.id !== dialog.id && labelKey(stepLabel(draft, step.id)) === labelKey(name))) {
+          throw Error('Choose a unique step name.')
+        }
+        change(next => { next.layout[dialog.id].label = name })
+        select(stepKey(dialog.id))
         setDialog(null)
       }}>
-        <label className="field"><span>Step ID</span><input name="id" required pattern={stepIdPattern.source} defaultValue={dialog.id} /></label>
+        <label className="field"><span>Step name</span><input name="name" required maxLength={80} defaultValue={stepLabel(draft, dialog.id)} /></label>
         <button className="primary">Rename</button>
       </FormError>
+    </Dialog>}
+    {dialog?.kind === 'shortcuts' && <Dialog title="Keyboard shortcuts" close={() => setDialog(null)}>
+      <dl className="contract">
+        <div><dt>Graph actions</dt><dd>Shift+F10</dd></div>
+        <div><dt>Undo</dt><dd>Ctrl/⌘+Z</dd></div>
+        <div><dt>Redo</dt><dd>Ctrl/⌘+Shift+Z</dd></div>
+        <div><dt>Delete selection</dt><dd>Delete</dd></div>
+      </dl>
     </Dialog>}
     {dialog?.kind === 'reconnect' && <Dialog title="Reconnect transition" close={() => setDialog(null)}>
       <FormError onSubmit={data => rewire(dialog.id, data.get('source'), data.get('target'))}>
         <label className="field"><span>Source step</span><select name="source" defaultValue={edgeParts(dialog.id)[0]}>
-          {draft.workflow.workflow.map(step => <option key={step.id}>{step.id}</option>)}</select></label>
+          {draft.workflow.workflow.map(step => <option key={step.id} value={step.id}>{stepLabel(draft, step.id)}</option>)}</select></label>
         <label className="field"><span>Destination step</span><select name="target" defaultValue={transitionAt(draft, dialog.id).to}>
-          {draft.workflow.workflow.map(step => <option key={step.id}>{step.id}</option>)}</select></label>
+          {draft.workflow.workflow.map(step => <option key={step.id} value={step.id}>{stepLabel(draft, step.id)}</option>)}</select></label>
         <button className="primary">Reconnect</button>
       </FormError>
     </Dialog>}
   </main>
+}
+
+function NewWorkflowForm({ create }) {
+  const [name, setName] = useState('')
+  const [location, setLocation] = useState('workflows')
+  const input = name.trim()
+  const file = /\.ya?ml$/i.test(input) ? input : input + '.yaml'
+  const destination = [location.trim().replace(/\/+$/, ''), file].filter(Boolean).join('/')
+  return <FormError onSubmit={() => {
+    if (!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.ya?ml$/i.test(file)) throw Error('Enter a filename using letters, numbers, hyphens, underscores, or dots.')
+    if (location.trim().startsWith('/')) throw Error('Enter a save location relative to the workspace.')
+    return create(destination)
+  }}>
+    <label className="field"><span>Filename</span><input name="filename" placeholder="daily-report.yaml" required value={name}
+      onChange={event => setName(event.target.value)} /></label>
+    <label className="field"><span>Save location</span><input name="location" value={location}
+      onChange={event => setLocation(event.target.value)} /></label>
+    {input && <p className="destination"><span>Destination</span><code>{destination}</code></p>}
+    <button className="primary">Create workflow</button>
+  </FormError>
 }
 
 function FormError({ onSubmit, children }) {

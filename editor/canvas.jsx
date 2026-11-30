@@ -1,37 +1,33 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { BaseEdge, Controls, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react'
-import { backEdges, edgeId, edgeKey, humanize, stepAt, stepKey } from './graph-model.js'
+import { BaseEdge, ConnectionLineType, Controls, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react'
+import { backEdges, edgeId, edgeKey, humanize, stepAt, stepKey, stepLabel } from './graph-model.js'
+import { stepSize, transitionRoute } from './routing.js'
 
 function StepNode({ data, selected }) {
   return <div className={'step-node' + (selected ? ' selected' : '')}>
     <Handle type="target" position={Position.Left} className="input-handle" />
     <div className="node-runtime"><span className="node-symbol">{data.symbol}</span>{data.runtime}</div>
-    <strong>{data.title}</strong>
-    <div className="node-detail">{data.summary ?? data.id}</div>
+    <strong title={data.title}>{data.title}</strong>
+    {data.summary && <div className="node-detail">{data.summary}</div>}
     <Handle type="source" position={Position.Right} className="output-handle" />
   </div>
 }
 
-function SmoothTransition({ id, selected, source, target, sourceX, sourceY, targetX, targetY, data, markerEnd }) {
-  const back = source === target || targetX <= sourceX
-  const offset = back ? 64 + data.parallelIndex * 28 : (data.parallelIndex - (data.parallelCount - 1) / 2) * 50
-  const length = Math.max(44, Math.abs(targetX - sourceX) * 0.4)
-  const curve = back
-    ? `M ${sourceX},${sourceY} C ${sourceX + 60},${sourceY - offset} ${targetX - 60},${targetY - offset} ${targetX},${targetY}`
-    : `M ${sourceX},${sourceY} C ${sourceX + length},${sourceY + offset} ${targetX - length},${targetY + offset} ${targetX},${targetY}`
-  const x = (sourceX + targetX) / 2
-  const y = (sourceY + targetY) / 2 + (back ? -offset : offset) * 0.75
+function OrthogonalTransition({ id, selected, sourceX, sourceY, targetX, targetY, data, markerEnd }) {
+  const route = transitionRoute({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, data.geometry, {
+    index: data.parallelIndex, count: data.parallelCount, loop: data.loop, returnLane: data.returnLane,
+  })
   const className = ['transition-path', selected && 'selected', data.problem && 'invalid', data.loop && 'back-edge'].filter(Boolean).join(' ')
   return <g>
-    <BaseEdge id={id} path={curve} markerEnd={markerEnd} className={className} interactionWidth={16} />
-    {(data.label || data.problem) && <text x={x} y={y - 6} className="edge-label" textAnchor="middle">
+    <BaseEdge id={id} path={route.path} markerEnd={markerEnd} className={className} interactionWidth={16} />
+    {(data.label || data.problem) && <text x={route.label.x} y={route.label.y} className="edge-label" textAnchor="middle">
       {data.problem ? 'Needs input' : data.label}
     </text>}
   </g>
 }
 
 const nodeTypes = { step: StepNode }
-const edgeTypes = { transition: SmoothTransition }
+const edgeTypes = { transition: OrthogonalTransition }
 const runtimes = { node: 'Node.js', native: 'Native', python: 'Python' }
 const symbols = { node: '◇', native: '▥', python: '{}' }
 
@@ -63,27 +59,33 @@ export default function Canvas({ draft, catalog, diagnostics, selected, select, 
   const [moving, setMoving] = useState({})
   const edgeIssues = useMemo(() => new Set(diagnostics.map(item => item.target)), [diagnostics])
   const loops = useMemo(() => backEdges(draft.workflow), [draft.workflow])
+  const positionFor = id => Object.hasOwn(moving, id) ? moving[id] : draft.layout[id] ?? { x: 0, y: 0 }
+  const geometry = draft.workflow.workflow.map(step => ({ ...positionFor(step.id), ...stepSize }))
+  const returnSources = new Map(draft.workflow.workflow.filter(step => step.transitions?.some(route =>
+    positionFor(route.to).x <= positionFor(step.id).x + stepSize.width)).map((step, index) => [step.id, index]))
   const edges = draft.workflow.workflow.flatMap(step => (step.transitions ?? []).map((route, index, routes) => {
     const id = edgeId(step.id, index)
     const siblings = routes.flatMap((candidate, ordinal) => candidate.to === route.to ? [ordinal] : [])
     const problem = edgeIssues.has(id) || edgeIssues.has(route.to)
+    const returnLane = positionFor(route.to).x <= positionFor(step.id).x + stepSize.width ? returnSources.get(step.id) : 0
     return { id, source: step.id, target: route.to, type: 'transition', selected: selected?.kind === 'edge' && selected.id === id,
-      ariaLabel: `Transition ${step.id} to ${route.to}, route ${index + 1}${problem ? ', needs input' : ''}`,
-      markerEnd: { type: MarkerType.ArrowClosed, width: 17, height: 17, color: problem ? '#af572a' : '#688a7d' },
-      data: { problem, loop: loops.has(id), parallelIndex: siblings.indexOf(index), parallelCount: siblings.length,
-        label: route.each !== undefined ? 'Fan-out' : route.otherwise ? 'Otherwise' :
+      ariaLabel: `Transition ${stepLabel(draft, step.id)} to ${stepLabel(draft, route.to)}, route ${index + 1}${problem ? ', needs input' : ''}`,
+      markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15, color: problem ? '#a34825' : '#27759c' },
+      data: { geometry, problem, returnLane, loop: loops.has(id), parallelIndex: siblings.indexOf(index), parallelCount: siblings.length,
+        label: loops.has(id) ? 'Loop' : route.each !== undefined ? 'Fan-out' : route.otherwise ? 'Otherwise' :
           route.when ? String(route.when.equals) : route.joinKey ? 'Join' : '' } }
   })).filter(edge => stepAt(draft, edge.target))
   const nodes = draft.workflow.workflow.map(step => {
     const operation = catalog.operations.find(item => item.id === step.operation)
     const runtime = catalog.executors.find(item => item.id === operation?.executor)?.runtime
-    const position = Object.hasOwn(moving, step.id) ? moving[step.id] : draft.layout[step.id]
-    return { id: step.id, type: 'step', position: position ?? { x: 0, y: 0 }, selected: selection.has(step.id),
-      ariaLabel: humanize(step.operation) + ', step ' + step.id,
-      data: { id: step.id, title: humanize(step.operation), runtime: runtimes[runtime] ?? 'Operation',
+    const name = stepLabel(draft, step.id)
+    return { id: step.id, type: 'step', position: positionFor(step.id), style: stepSize, selected: selection.has(step.id),
+      ariaLabel: name,
+      data: { title: name, runtime: runtimes[runtime] ?? 'Operation',
         symbol: symbols[runtime] ?? '◇',
         summary: draft.workflow.entry === step.id ? 'Entry step' : step.join ? 'Join ' + step.join.required.length + ' inputs' :
-          step.hyperparameters?.limit !== undefined ? 'Limit ' + Number(step.hyperparameters.limit).toLocaleString() : undefined } }
+          step.hyperparameters?.limit !== undefined ? 'Limit ' + Number(step.hyperparameters.limit).toLocaleString() :
+            name !== humanize(step.operation) ? humanize(step.operation) : undefined } }
   })
   // Fit only on initial open and when requested by the operator.
   useEffect(() => {
@@ -111,10 +113,15 @@ export default function Canvas({ draft, catalog, diagnostics, selected, select, 
   return <section className="canvas-wrap" aria-label="Workflow canvas" ref={surface}
     onKeyDown={event => {
       if (event.target.closest('input, textarea, select, [role=menu]')) return
-      if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') openMenu(event, selected)
-      else keyboard(event)
+      if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
+        const focused = event.target.closest('.react-flow__node[data-id], .react-flow__edge[data-id]')
+        const target = focused ? (focused.classList.contains('react-flow__node') ?
+          stepKey(focused.dataset.id) : edgeKey(focused.dataset.id)) : selected
+        openMenu(event, target)
+      } else keyboard(event)
     }}>
     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setInstance}
+      connectionLineType={ConnectionLineType.Step} connectionLineStyle={{ stroke: '#27759c', strokeWidth: 2 }}
       minZoom={0.18} maxZoom={2.5} snapToGrid={snap} snapGrid={[16, 16]} edgesReconnectable
       deleteKeyCode={null} multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
       onNodesChange={changes => {

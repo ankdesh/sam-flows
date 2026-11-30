@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { edgeId, edgeParts, humanize, stepAt, transitionAt } from './graph-model.js'
+import { edgeId, edgeParts, humanize, stepAt, stepLabel, transitionAt } from './graph-model.js'
 
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const has = (object, key) => Object.hasOwn(object ?? {}, key)
@@ -125,7 +125,8 @@ function Contract({ schema }) {
 function Derived({ step, kind, contract, change, errors }) {
   const keys = Object.keys(contract?.derivedParameters.properties ?? {})
   if (!keys.length) return null
-  return <section className="form-section"><h3>Derived parameters</h3>{keys.map(key => {
+  return <details className="panel-group" open={Object.keys(step.derivedParameters ?? {}).length > 0}>
+    <summary>Derived parameters</summary><div className="stack">{keys.map(key => {
     const existing = step.derivedParameters?.[key]
     const prefix = 'step/' + step.id + '/derived/' + key
     const update = value => change(draft => {
@@ -146,7 +147,8 @@ function Derived({ step, kind, contract, change, errors }) {
       {recipe && <Field name={recipe === 'value' ? 'Derived value' : 'Generation prompt'} field={prefix}
         value={existing[recipe]} schema={recipe === 'value' ? contract.derivedParameters.properties[key] : { type: 'string', required: true, nonempty: true }}
         change={value => update({ [recipe]: value })} errors={errors} />}</div>
-  })}</section>
+    })}</div>
+  </details>
 }
 
 export function StepInspector({ draft, selected, catalog, change, errors, select, diagnostics }) {
@@ -162,15 +164,16 @@ export function StepInspector({ draft, selected, catalog, change, errors, select
   const entry = draft.workflow.entry === step.id
   const hasJoin = Boolean(step.join)
   return <div className="stack">
-    <header><p className="kicker">Workflow step</p><h2>{humanize(step.operation)}</h2><code>{step.id}</code></header>
-    <div className="tabs" aria-label="Step inspector">{['Parameters', 'Inputs', 'Outputs', 'Executor'].map(name =>
+    <header><p className="kicker">Workflow step</p><h2>{stepLabel(draft, step.id)}</h2>
+      {stepLabel(draft, step.id) !== humanize(step.operation) && <p className="muted">{humanize(step.operation)}</p>}</header>
+    <div className="tabs" aria-label="Step inspector">{['Parameters', 'Inputs', 'Outputs'].map(name =>
       <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>
     {diagnostics.filter(item => item.target === step.id).map(item => <p className="error" key={item.message}>{item.message}</p>)}
     {tab === 'Parameters' && <>
       <SchemaFields schema={contract?.hyperparameters} values={step.hyperparameters} prefix={prefix + '/parameters'}
         update={value => edit('hyperparameters', value)} errors={errors} />
       <Derived step={step} kind={draft.workflow.kind} contract={contract} change={change} errors={errors} />
-      <section className="form-section stack"><h3>Join</h3>
+      <details className="panel-group" open={hasJoin}><summary>Join</summary><div className="stack">
         <label className="check"><input type="checkbox" checked={hasJoin} disabled={entry} onChange={event => {
           const enabled = event.target.checked
           change(draft => {
@@ -186,7 +189,7 @@ export function StepInspector({ draft, selected, catalog, change, errors, select
           schema={{ validate: value => Array.isArray(value) && value.length > 0 && value.every(key => typeof key === 'string'),
             message: 'Enter a JSON array of input names.' }}
           change={required => edit('join', { required })} errors={errors} />}
-      </section>
+      </div></details>
     </>}
     {tab === 'Inputs' && <>
       <Contract schema={contract?.inputs} />
@@ -202,18 +205,18 @@ export function StepInspector({ draft, selected, catalog, change, errors, select
       {entry && contract?.inputs.additionalProperties !== false && <Field name="Entry bindings (JSON)" field={prefix + '/entry-bindings'}
         value={step.inputs ?? {}} change={value => edit('inputs', value)} errors={errors} />}
       {incoming.map(route => <button key={route.id} onClick={() => select({ kind: 'edge', id: route.id })}>
-        {route.source} → {step.id} · route {route.index + 1}</button>)}
+        {stepLabel(draft, route.source)} → {stepLabel(draft, step.id)} · route {route.index + 1}</button>)}
     </>}
     {tab === 'Outputs' && <Contract schema={contract?.outputs} />}
-    {tab === 'Executor' && <dl className="contract">
+    <details className="panel-group"><summary>Executor details</summary><dl className="contract">
       <div><dt>Executor ID</dt><dd>{contract?.executor}</dd></div><div><dt>Runtime</dt><dd>{executor?.runtime}</dd></div>
       <div><dt>Timeout</dt><dd>{contract?.timeoutMs / 1000} s</dd></div><div><dt>Retry safe</dt><dd>{contract?.retrySafe ? 'Yes' : 'No'}</dd></div>
       {executor?.model && <div><dt>Model</dt><dd>Provider configured on the runner</dd></div>}
-    </dl>}
+    </dl></details>
   </div>
 }
 
-export function TransitionInspector({ draft, selected, catalog, change, errors, diagnostics, review, openReconnect }) {
+export function TransitionInspector({ draft, selected, catalog, change, errors, diagnostics, review }) {
   const route = transitionAt(draft, selected)
   const [source] = edgeParts(selected)
   const from = stepAt(draft, source)
@@ -245,9 +248,8 @@ export function TransitionInspector({ draft, selected, catalog, change, errors, 
   const keys = [...new Set([...Object.keys(inputs.properties ?? {}), ...Object.keys(route.inputs)])]
     .filter(key => !to?.join || to.join.required.includes(key) || has(route.inputs, key))
   return <div className="stack">
-    <header><p className="kicker">Transition</p><h2>{source} → {route.to}</h2></header>
+    <header><p className="kicker">Transition</p><h2>{stepLabel(draft, source)} → {stepLabel(draft, route.to)}</h2></header>
     {diagnostics.filter(item => item.target === selected).map(item => <p key={item.message} className="error">{item.message}</p>)}
-    <button onClick={openReconnect}>Reconnect</button>
     <label className="field"><span>Condition</span><select value={mode} onChange={event => setCondition(event.target.value)}>
       <option value="always">Always</option><option value="equals">Output equals</option><option value="otherwise">Otherwise</option>
     </select></label>
@@ -259,13 +261,16 @@ export function TransitionInspector({ draft, selected, catalog, change, errors, 
       <Field name="Equals (JSON)" field={prefix + '/equals'} value={route.when.equals}
         schema={{ required: true }} change={value => update('when', { ...route.when, equals: value })} errors={errors} />
     </>}
-    <label className="check"><input type="checkbox" checked={route.each !== undefined}
+    <details className="panel-group" open={route.each !== undefined || Boolean(to?.join)}><summary>Fan-out and join</summary>
+      <div className="stack"><label className="check"><input type="checkbox" checked={route.each !== undefined}
       onChange={event => update('each', event.target.checked ? '' : undefined)} /> Fan-out</label>
     {route.each !== undefined && <Field name="Array output JSON Pointer" field={prefix + '/each'} value={route.each}
       schema={{ type: 'string', validate: value => pointer.test(value), message: 'Enter a JSON Pointer.' }}
       suggestions={mapPointers(sourceContract?.outputs)} change={value => update('each', value)} errors={errors} />}
     {to?.join && <BindingFields name="Join key" required binding={route.joinKey} schema={{}}
       choices={choices} sources={sources} prefix={prefix + '/join'} errors={errors} update={value => update('joinKey', value)} />}
+      </div>
+    </details>
     <section className="form-section"><h3>Destination inputs</h3>
       {keys.map(key => <BindingFields key={key} name={key} binding={own(route.inputs, key)} schema={own(inputs.properties, key)}
         required={!to?.join && inputs.required?.includes(key)} choices={choices} sources={sources} prefix={prefix + '/input/' + key} errors={errors}
@@ -274,8 +279,9 @@ export function TransitionInspector({ draft, selected, catalog, change, errors, 
           if (binding) Object.defineProperty(next, key, { value: binding, enumerable: true })
           update('inputs', next)
         }} />)}
-      {inputs.additionalProperties !== false && <Field name="Bindings (JSON)" field={prefix + '/bindings'} value={route.inputs}
-        change={value => update('inputs', value)} errors={errors} />}
+      {inputs.additionalProperties !== false && <details className="panel-group"><summary>Advanced bindings</summary>
+        <Field name="Bindings (JSON)" field={prefix + '/bindings'} value={route.inputs}
+          change={value => update('inputs', value)} errors={errors} /></details>}
     </section>
     {review && <button className="primary" onClick={review}>Mark bindings reviewed</button>}
   </div>
@@ -288,16 +294,14 @@ export function WorkflowSettings({ draft, change, errors }) {
     else draft.workflow[key] = value
   })
   return <div className="stack"><header><p className="kicker">Workflow</p><h2>Workflow settings</h2></header>
-    <Field name="Workflow ID" field="workflow/id" value={workflow.id} errors={errors}
-      schema={{ type: 'string', validate: value => /^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/.test(value), message: 'Enter a valid workflow ID.' }}
-      change={value => update('id', value)} />
     <Field name="Description" field="workflow/description" value={workflow.info.description ?? ''} schema={{ type: 'string' }}
       change={value => update('info', { ...workflow.info, description: value })} />
     <Field name="Tags (JSON)" field="workflow/tags" value={workflow.info.tags ?? []} errors={errors}
       schema={{ validate: value => Array.isArray(value) && value.every(tag => typeof tag === 'string' && tag.length > 0), message: 'Enter a JSON array of tags.' }}
       change={value => update('info', { ...workflow.info, tags: value })} />
     <label className="field"><span>Entry step</span><select value={workflow.entry} onChange={event => update('entry', event.target.value)}>
-      <option value="">Choose a step</option>{workflow.workflow.filter(step => !step.join).map(step => <option key={step.id}>{step.id}</option>)}
+      <option value="">Choose a step</option>{workflow.workflow.filter(step => !step.join).map(step =>
+        <option key={step.id} value={step.id}>{stepLabel(draft, step.id)}</option>)}
     </select></label>
     <Field name="Workflow input schema (JSON)" field="workflow/inputs" value={workflow.inputs} errors={errors}
       schema={{ validate: value => value?.type === 'object', message: 'Declare a JSON object schema.' }}
@@ -305,9 +309,11 @@ export function WorkflowSettings({ draft, change, errors }) {
     <Field name="Run execution limit" field="workflow/limits" value={workflow.hyperparameters?.limits?.run ?? 10000} errors={errors}
       schema={{ type: 'integer', validate: value => value === -1 || value > 0, message: 'Enter a positive number or −1 for unlimited.' }}
       change={run => update('hyperparameters', { ...workflow.hyperparameters, limits: { ...workflow.hyperparameters?.limits, run } })} />
-    <Field name="Per-operation limits (JSON)" field="workflow/operations" value={workflow.hyperparameters?.limits?.operations ?? {}} errors={errors}
+    <details className="panel-group"><summary>Advanced limits</summary>
+      <Field name="Per-operation limits (JSON)" field="workflow/operations" value={workflow.hyperparameters?.limits?.operations ?? {}} errors={errors}
       schema={{ validate: value => value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(limit =>
         limit === -1 || (Number.isInteger(limit) && limit > 0)), message: 'Use operation IDs and positive limits or −1.' }}
       change={operations => update('hyperparameters', { ...workflow.hyperparameters, limits: { ...workflow.hyperparameters?.limits, operations } })} />
+    </details>
   </div>
 }

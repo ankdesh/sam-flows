@@ -1,25 +1,39 @@
 # Sam-flows workflow editor
 
-Use Node 24.9 or later, Python, a C compiler, and `flock`. Install the project dependencies and build the editor.
+Use Linux, Node 24.9 or later, Python 3.12 or later, a C compiler, and `flock`. From the Sam-flows directory, set up and start the editor.
 
 ```sh
-npm ci
-npm run build:editor
-npm run editor
+scripts/setup-all.sh
+scripts/serve-all.sh start
 ```
 
-Open `http://127.0.0.1:5174`. The editor opens the Log report template when it is available. Set `WORKFLOW_EDITOR_WORKSPACE` to use a different workflow directory. The default is `applications`. Set `WORKFLOW_EDITOR_STATE` to change the draft, proposal, and run state directory. The default is `.workflow-state/editor`. Set `WORKFLOW_EDITOR_PORT` to change the local port. Close the editor with Ctrl+C.
+Open `http://127.0.0.1:5174`. The editor opens the Log report template when it is available. Add `--browser` to setup to install Playwright Chromium. Add `--python-host` to install the standalone Python host in `.workflow-state/python`.
+
+## Manage local services
+
+```sh
+scripts/serve-all.sh status
+scripts/serve-all.sh restart
+scripts/serve-all.sh stop
+```
+
+- Edit `config/serve-all.toml` for service selection, a port range, or fixed ports in `[ports]`. Use `config/services.json` for each listener, workspace, and state directory. Paths in each file are relative to that file. Command options override TOML, then JSON. Specify another launcher with `--launcher-config`. Use that same file for `status`, `restart`, and `stop`.
+- Run `scripts/serve-all.sh start --dry-run` to check the planned ports. Run `scripts/serve-all.sh restart --editor-port 5180` to use a different editor port. The launcher prints the live URL and a directory with the resolved configuration and logs. The services listen on loopback.
+- The editor starts its own scheduler. To also start the DSH authoring chat, set `ai_assistant.dsh_product` in the JSON file and use `scripts/serve-all.sh start --services editor,assistant`. Use a [prepared Sam-flows product](../README.md#use-dsh-web-and-model-access) with the authoring profile installed. This service uses its own workspace.
+
+To start the editor in the foreground after setup, run `npm run editor`. For that command, use `WORKFLOW_EDITOR_WORKSPACE`, `WORKFLOW_EDITOR_STATE`, and `WORKFLOW_EDITOR_PORT` to override the defaults. Press Ctrl+C to stop it.
 
 ## Edit and run
 
-- Use **Add step** to choose an operation. Drag steps to position them. Use **Arrange** for automatic placement and **Fit view** to center the graph.
+- Use **File → New workflow** to enter a filename and save location. Use **File → Open workflow** to search the workspace by filename or folder. The toolbar shows the active filename and save state.
+- Use **Add step** to choose an operation. Drag steps to position them. Use **Arrange** for automatic placement and **Fit view** to center the graph. Use **Options → Rename step** in the inspector to change a step name.
 - Select a step to edit its parameters in the right inspector. Select a transition to edit its condition, fan-out, join key, and input bindings.
 - Drag an output handle to another step to add a transition. Drag it to empty space to choose a new operation there. Right-click the canvas, a step, or a transition for its actions. Use Shift+F10 for the keyboard menu. Use the inspector action menu when you work without a pointer.
-- **Save** writes the current draft to workflow YAML. The top-level `layout` mapping stores step coordinates. The Node and Python orchestrators exclude this section from execution. Changing or deleting it keeps the semantic revision.
-- Use **Resolve & run** to resolve a saved template. Supply hyperparameter overrides and preparation context as JSON objects. The editor opens the resolved YAML after resolution. Keep any generated program files beside that YAML.
+- **Save** writes the current draft to workflow YAML. The top-level `layout` mapping stores step coordinates and names. The Node and Python orchestrators exclude this section from execution. Changing or deleting it keeps the semantic revision. Use **File → YAML preview** to inspect the workflow IDs and settings that the runner reads.
+- Use **Resolve & run** to resolve a saved template. Choose a step by name to supply hyperparameter overrides. Supply preparation context as a JSON object. The editor opens the resolved YAML after resolution. Keep any generated program files beside that YAML.
 - To run the resolved workflow, enter the workflow inputs and select **Run workflow**. For the Log report fixtures, use `{"file":"normal.log"}` or `{"file":"alternate.log"}`. Select a step execution to see its outputs.
 
-For model-backed resolution or execution, set `WORKFLOW_EDITOR_DSH_PRODUCT` to the directory of a prepared Sam-flows product with the installed dsh packages and a built runner profile. Use the provider settings from the [Bedrock tutorial](tutorial-bedrock-workflow.md). The backend uses the product's `workflow-runner-ai` profile and the same run state as the editor.
+For model-backed resolution or execution, set `workflow_editor.dsh_product` in the service JSON file or set `WORKFLOW_EDITOR_DSH_PRODUCT`. Use a prepared Sam-flows product with the installed dsh packages and a built runner profile. Supply the provider settings from the [Bedrock tutorial](tutorial-bedrock-workflow.md) in the launcher environment. The backend uses the product's `workflow-runner-ai` profile and the same run state as the editor.
 
 ## Assistant interface
 
@@ -36,4 +50,4 @@ The bundled Assistant stub uses these calls to stage a sample edit. Review the r
 
 ## Verify
 
-Run `npm test` for the unit and HTTP tests and `npm run test:conformance` for cross-host checks. To run the browser tests, install Chromium with `npx playwright install chromium`, build the editor, then run `npm run test:editor`.
+Run `npm test` for the unit and HTTP tests and `npm run test:conformance` for cross-host checks. For browser tests, run `scripts/setup-all.sh --browser`, then `npm run test:editor`.

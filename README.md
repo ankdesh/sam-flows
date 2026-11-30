@@ -33,7 +33,7 @@ Each host has its own default v2 state directory. Use `WORKFLOW_STATE` to select
 
 ## Define a workflow
 
-For visual editing, see the [workflow editor guide](docs/workflow-editor.md). The editor serves a local application and HTTP API.
+Run `scripts/setup-all.sh` to install the locked npm dependencies and build the editor and executors. Run `scripts/serve-all.sh start` to start the editor and its scheduler. See the [workflow editor guide](docs/workflow-editor.md) for configuration and service commands.
 
 Start with the example template. Resolve it with the dsh runner. Pass settings in a JSON object keyed by step ID with `--values`. Give model resolvers their preparation data with `--context`. Resolved YAML holds hyperparameter values and derived parameter values. It can refer to a saved program beside the YAML. Keep those files together when you move a resolved workflow.
 

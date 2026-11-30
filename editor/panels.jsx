@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
 import { Field } from './inspector.jsx'
+import { edgeParts, humanize, stepLabels } from './graph-model.js'
 
 const object = {
   validate: value => value && typeof value === 'object' && !Array.isArray(value),
@@ -8,11 +9,57 @@ const object = {
 }
 const terminal = status => !['queued', 'running'].includes(status)
 
-export function RunPanel({ saved, available, action, errors, install }) {
+function Overrides({ saved, catalog, values, setValues, errors }) {
+  const [selected, select] = useState('')
+  const names = stepLabels(saved.workflow, saved.layout)
+  const eligible = saved.workflow.workflow.flatMap(step => {
+    const schema = catalog.operations.find(item => item.id === step.operation)?.hyperparameters
+    return schema && (Object.keys(schema.properties ?? {}).length || schema.additionalProperties !== false) ? [{ step, schema }] : []
+  })
+  if (!eligible.length) return null
+  const entry = eligible.find(item => item.step.id === selected)
+  const update = next => setValues(previous => {
+    const result = { ...previous }
+    if (Object.keys(next).length) Object.defineProperty(result, selected, { value: next, enumerable: true, configurable: true, writable: true })
+    else delete result[selected]
+    return result
+  })
+  const overrides = Object.hasOwn(values, selected) ? values[selected] : {}
+  return <section className="inset stack">
+    <label className="field"><span>Override parameters for step</span>
+      <select value={selected} onChange={event => select(event.target.value)}>
+        <option value="">Choose a step</option>
+        {eligible.map(({ step }) => <option key={step.id} value={step.id}>{names.get(step.id)}</option>)}
+      </select>
+    </label>
+    {entry && (entry.schema.additionalProperties !== false ?
+      <Field key={selected} name="Overrides (JSON)" field={'run/override/' + selected} schema={object}
+        value={overrides} change={update} errors={errors} /> :
+      Object.entries(entry.schema.properties ?? {}).map(([name, schema]) =>
+        <Field key={selected + '/' + name} name={humanize(name)} field={'run/override/' + selected + '/' + name}
+          schema={{ ...schema, required: false, description: Object.hasOwn(entry.step.hyperparameters ?? {}, name) ?
+            'Template value: ' + JSON.stringify(entry.step.hyperparameters[name]) : schema.description }}
+          value={overrides[name]} errors={errors} change={value => {
+            const next = { ...overrides }
+            if (value === undefined || (value === '' && schema.type === 'string')) delete next[name]
+            else Object.defineProperty(next, name, { value, enumerable: true, writable: true, configurable: true })
+            update(next)
+          }} />))}
+    {entry && Object.keys(overrides).length > 0 && <div><button onClick={() => {
+      for (const key of Object.keys(errors.values)) {
+        if (key === 'run/override/' + selected || key.startsWith('run/override/' + selected + '/')) errors.set(key, null)
+      }
+      update({})
+    }}>Clear step overrides</button></div>}
+  </section>
+}
+
+export function RunPanel({ saved, catalog, available, action, errors, install }) {
   const [values, setValues] = useState({})
   const [context, setContext] = useState({})
   const [inputs, setInputs] = useState({})
   const [result, setResult] = useState(null)
+  const [runNames, setRunNames] = useState(new Map())
   const [executionId, setExecutionId] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -45,6 +92,7 @@ export function RunPanel({ saved, available, action, errors, install }) {
         install(resolved)
       } else {
         const run = await api.run(snapshot.key, snapshot.savedRevision, inputs)
+        setRunNames(stepLabels(run.workflow, snapshot.layout))
         setResult({ run, events: [] })
         setExecutionId('')
       }
@@ -56,7 +104,7 @@ export function RunPanel({ saved, available, action, errors, install }) {
       <header><p className="kicker">Workflow runner</p><h2>{saved.workflow.kind === 'template' ? 'Resolve template' : 'Start a run'}</h2></header>
       <code>{saved.key}</code>
       {saved.workflow.kind === 'template' ? <>
-        <Field name="Hyperparameter overrides by step (JSON)" field="run/values" value={values} schema={object} change={setValues} errors={errors} />
+        <Overrides saved={saved} catalog={catalog} values={values} setValues={setValues} errors={errors} />
         <Field name="Preparation context (JSON)" field="run/context" value={context} schema={object} change={setContext} errors={errors} />
       </> : <>
         <Field name="Workflow inputs (JSON)" field="run/inputs" value={inputs} schema={object} change={setInputs} errors={errors} />
@@ -74,15 +122,35 @@ export function RunPanel({ saved, available, action, errors, install }) {
       {current ? <>
         <div className="spread"><span className="badge" aria-live="polite">{current.status}</span>
           {!terminal(current.status) && <button onClick={() => api.cancel(id).catch(error => setFailure(error.message))}>Cancel run</button>}</div>
-        {current.error && <p className="error">{current.error.message}</p>}
+        {current.error && <details className="panel-group"><summary className="error">Run failed</summary><pre>{current.error.message}</pre></details>}
         <div className="execution-list">{current.executions.map(item =>
           <button key={item.id} aria-pressed={executionId === item.id} onClick={() => setExecutionId(item.id)}>
-            <span>{item.stepId}</span><span>{item.status}</span></button>)}</div>
-        {execution && <><h3>{execution.stepId} outputs</h3><pre>{JSON.stringify(execution.outputs ?? null, null, 2)}</pre></>}
-        <details><summary>Run events</summary><ol>{result.events.map(event => <li key={event.id}>
-          <code>{event.type}</code> {event.stepId} {event.error?.message}</li>)}</ol></details>
+            <span>{runNames.get(item.stepId) ?? 'Step'}</span><span>{item.status}</span></button>)}</div>
+        {execution && <><h3>{runNames.get(execution.stepId) ?? 'Step'} outputs</h3><pre>{JSON.stringify(execution.outputs ?? null, null, 2)}</pre></>}
+        <details className="panel-group"><summary>Run events</summary><ol>{result.events.map(event => <li key={event.id}>
+          <code>{event.type}</code> {runNames.get(event.stepId)} {event.error?.message}</li>)}</ol></details>
       </> : <p className="muted">Step executions and outputs appear here after you start a run.</p>}
     </section>
+  </div>
+}
+
+function displayStep(step, names) {
+  if (!step) return null
+  const { id: _, operation, transitions, ...fields } = step
+  return {
+    operation: humanize(operation), ...fields,
+    ...(transitions && { transitions: transitions.map(({ to, ...route }) => ({ to: names.get(to) ?? 'Missing step', ...route })) }),
+  }
+}
+
+function displaySettings({ id: _, entry, ...settings }, names) {
+  return { ...settings, entry: names.get(entry) ?? '' }
+}
+
+function Difference({ before, after }) {
+  return <div className="diff">
+    <div><h3>Before</h3><pre>{JSON.stringify(before, null, 2)}</pre></div>
+    <div><h3>Proposed</h3><pre>{JSON.stringify(after, null, 2)}</pre></div>
   </div>
 }
 
@@ -137,6 +205,9 @@ export function ProposalPanel({ draft, refresh, accept, grant }) {
     } catch (error) { setError(error.message) }
   }
   const proposal = proposals.find(item => item.proposalId === chosen) ?? proposals.at(-1)
+  const preview = proposal?.preview
+  const before = stepLabels(draft.workflow, draft.layout)
+  const after = preview ? stepLabels(preview.workflow, draft.layout) : before
   return <div className="split-panel">
     <section className="page-panel stack">
       <header><p className="kicker">Bound workflow</p><h2>Assistant review</h2></header>
@@ -153,17 +224,21 @@ export function ProposalPanel({ draft, refresh, accept, grant }) {
       <header><p className="kicker">Review changes</p><h2>Draft impact</h2></header>
       {proposal ? <>
         <span className="badge">{proposal.status}</span>
-        {proposal.preview?.changes.map(change => <details key={change.id} open>
-          <summary>{change.id}</summary><div className="diff">
-            <div><h3>Before</h3><pre>{JSON.stringify(change.before, null, 2)}</pre></div>
-            <div><h3>Proposed</h3><pre>{JSON.stringify(change.after, null, 2)}</pre></div>
-          </div>
+        {preview?.changes.map(change => <details key={change.id} className="panel-group" open>
+          <summary>{before.get(change.id) ?? after.get(change.id) ?? 'Step'}</summary>
+          <Difference before={displayStep(change.before, before)} after={displayStep(change.after, after)} />
         </details>)}
-        {proposal.preview && JSON.stringify(proposal.preview.settings.before) !== JSON.stringify(proposal.preview.settings.after) &&
-          <details open><summary>Workflow settings</summary><div className="diff">
-            <pre>{JSON.stringify(proposal.preview.settings.before, null, 2)}</pre>
-            <pre>{JSON.stringify(proposal.preview.settings.after, null, 2)}</pre></div></details>}
-        {proposal.preview?.diagnostics.map(item => <p key={item.target + item.message} className="error">{item.message}</p>)}
+        {preview && JSON.stringify(preview.settings.before) !== JSON.stringify(preview.settings.after) &&
+          <details className="panel-group" open><summary>Workflow settings</summary>
+            <Difference before={displaySettings(preview.settings.before, before)} after={displaySettings(preview.settings.after, after)} />
+          </details>}
+        {preview?.diagnostics.map(item => <p key={item.target + item.message} className="error">
+          {after.get(item.target.includes(':') ? edgeParts(item.target)[0] : item.target) && <strong>
+            {after.get(item.target.includes(':') ? edgeParts(item.target)[0] : item.target)}{' '}
+          </strong>}{item.message}</p>)}
+        {preview && <details className="panel-group"><summary>Technical details</summary>
+          <pre>{JSON.stringify(proposal.edits, null, 2)}</pre>
+        </details>}
         {proposal.status === 'stale' && <p className="error">The draft changed. Ask the Assistant for a fresh proposal.</p>}
         {['pending', 'stale'].includes(proposal.status) && <div className="actions">
           <button className="primary" disabled={proposal.status !== 'pending'} onClick={() => decide(proposal.proposalId, true)}>Accept into draft</button>

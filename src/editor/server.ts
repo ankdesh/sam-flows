@@ -82,7 +82,9 @@ export function createEditorServer(options: { workspace?: string; state?: string
     let result: unknown
     if (domain === 'catalog' && get) result = drafts.contracts()
     else if (domain === 'workflows' && !key && get) result = drafts.keys()
-    else if (domain === 'workflows' && !key && post) result = drafts.create(string(data.key), string(data.id))
+    else if (domain === 'workflows' && !key && post) {
+      result = drafts.create(string(data.key), data.id === undefined ? undefined : string(data.id))
+    }
     else if (domain === 'workflows' && key) {
       if (!action && get) result = drafts.get(key)
       else if (action === 'draft' && post) result = drafts.update(key, record(data.draft) as unknown as Draft, string(data.version))

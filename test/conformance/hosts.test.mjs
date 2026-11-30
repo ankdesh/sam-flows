@@ -53,7 +53,7 @@ for (const host of ['dsh', 'python']) {
     cpSync(example, exampleCopy, { recursive: true })
     const withLayout = join(exampleCopy, 'resolved.yaml')
     const definition = JSON.parse(readFileSync(withLayout, 'utf8'))
-    definition.layout = { parse: { x: -130, y: 37 }, metrics: { x: 481.5, y: 92 } }
+    definition.layout = { parse: { x: -130, y: 37, label: 'Read request rows' }, metrics: { x: 481.5, y: 92 } }
     writeFileSync(withLayout, JSON.stringify(definition))
     const daemon = cli(host, directory, ['serve'])
     try {

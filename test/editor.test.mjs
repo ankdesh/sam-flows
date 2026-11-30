@@ -39,6 +39,24 @@ async function serve(t) {
   return { request, workspace }
 }
 
+test('workflow creation derives internal IDs from filenames and keeps paths distinct', async t => {
+  const { request } = await serve(t)
+  const first = await request('/workflows', { key: 'one/Daily-report.yaml' })
+  const second = await request('/workflows', { key: 'two/Daily-report.yaml' })
+  const prefixed = await request('/workflows', { key: '2026.yml' })
+  const legacy = await request('/workflows', { key: 'legacy.yaml', id: 'Original-ID' })
+  assert.equal(first.workflow.id, 'Daily-report')
+  assert.equal(second.workflow.id, first.workflow.id)
+  assert.notEqual(first.key, second.key)
+  assert.equal(prefixed.workflow.id, 'workflow-2026')
+  assert.equal(legacy.workflow.id, 'Original-ID')
+  assert.equal((await request('/workflows', { key: first.key }, 409)).error.code, 'WORKFLOW_EXISTS')
+  assert.equal((await request('/workflows/template.yaml')).workflow.id, 'log-report')
+  const { credential } = await request('/workflows/' + encodeURIComponent(first.key) + '/assistant', {})
+  const path = '/assistant/workflows/' + encodeURIComponent(second.key) + '/context'
+  assert.equal((await request(path, undefined, 403, { Authorization: 'Bearer ' + credential })).error.code, 'ASSISTANT_SCOPE')
+})
+
 test('the editor persists layout in YAML without changing the semantic workflow or proposal revision', async t => {
   const { request, workspace } = await serve(t)
   const path = '/workflows/' + template
@@ -63,7 +81,7 @@ test('the editor persists layout in YAML without changing the semantic workflow 
   const staged = await request(assistant + '/proposals', proposal, 200, auth)
   assert.deepEqual(await request(assistant + '/proposals', proposal, 200, auth), staged)
 
-  const layout = { parse: { x: 178, y: 32 } }
+  const layout = { parse: { x: 178, y: 32, label: 'Read request rows' } }
   const moved = await request(path + '/draft', { version: original.version, draft: { workflow: original.workflow, layout } })
   assert.equal(moved.revision, original.revision)
   assert.notEqual(moved.version, original.version)
@@ -74,6 +92,9 @@ test('the editor persists layout in YAML without changing the semantic workflow 
   const yaml = readFileSync(savedFile, 'utf8')
   assert.deepEqual(parse(yaml).layout, layout)
   assert.equal(canonical(inspect(yaml, catalog)), canonical(original.workflow))
+  const reopened = await request(path)
+  assert.deepEqual(reopened.layout, layout)
+  assert.equal(reopened.revision, original.revision)
   assert.equal((await request(assistant + '/proposals/' + proposalId, undefined, 200, auth)).status, 'pending')
 
   const accepted = await request(path + '/proposals/' + proposalId, { accept: true })

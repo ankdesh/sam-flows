@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "workflow_editor": {
+    "service": { "scheme": "http", "host": "127.0.0.1", "port": 5174 },
+    "workspace": "../applications",
+    "state": "../.workflow-state/editor",
+    "dsh_product": null,
+    "dsh_home": "../.workflow-state/dsh"
+  },
+  "ai_assistant": {
+    "service": { "scheme": "http", "host": "127.0.0.1", "port": 5175 },
+    "workspace": "../.workflow-state/workspace",
+    "state": "../.workflow-state/v2-dsh",
+    "dsh_product": null,
+    "dsh_home": "../.workflow-state/dsh"
+  }
+}

@@ -10,7 +10,9 @@ Resolve the workflow template and save the resolved YAML. To start a run, give t
 |---|---|---|
 | **Application** | A product or use case that has its own workflows. It uses operations from the shared catalog. | A log analysis application has a workflow for daily reports. |
 | **Workflow** | A set of steps and rules that define how work moves between them. Each saved workflow uses one YAML form, either a template or a resolved workflow. | Parse a log, calculate metrics, and save a report. |
+| **Workflow file** | The YAML file that holds the workflow. The editor identifies it by its path within the workspace. | Two application folders can each have a `template.yaml` file. |
 | **Workflow step** | A named entry in a workflow. It names one operation. The same operation can appear in more than one step. | The `parse` step uses the `parse-log` operation. |
+| **Step name** | The readable name shown in the editor. The editor stores it in the layout. | Rename Parse log to Read request rows. |
 | **Operation** | A reusable unit of work with one contract and one executor reference. Each operation has its own folder. | The `parse-log` operation reads a log and extracts request records. |
 | **Operation contract** | The definition of the inputs, settings, and outputs of an operation. | The parser accepts one log file and returns references to two files of request records. |
 | **Executor** | Code that performs work for an operation. Several operations can use the same executor. | The preview and report operations use the same TypeScript renderer with different templates. |
@@ -18,7 +20,7 @@ Resolve the workflow template and save the resolved YAML. To start a run, give t
 | **Manifest** | A file or record that describes an operation or an executor. Use **operation manifest** or **executor manifest** when the distinction matters. | An operation manifest declares which input the parser accepts. |
 | **Operation ID** | The identifier of an operation in the catalog. | Use `parse-log` to refer to the log parsing operation. |
 | **Executor ID** | The identifier of an executor. | The catalog uses `parse-log-python` to identify the parser script. |
-| **Step ID** | The identifier of a step within a workflow. | The workflow uses `parse` to refer to its parsing step. |
+| **Step ID** | The internal identifier that YAML and the orchestrator use to refer to a step. | The workflow uses `parse` to refer to its parsing step. |
 
 ## Workflow preparation and data
 
