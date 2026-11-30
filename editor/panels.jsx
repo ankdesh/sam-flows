@@ -54,7 +54,7 @@ function Overrides({ saved, catalog, values, setValues, errors }) {
   </section>
 }
 
-export function RunPanel({ saved, catalog, available, action, errors, install }) {
+export function RunPanel({ saved, catalog, available, action, errors, install, onRunUpdate, onFocusStep }) {
   const [values, setValues] = useState({})
   const [context, setContext] = useState({})
   const [inputs, setInputs] = useState({})
@@ -63,9 +63,38 @@ export function RunPanel({ saved, catalog, available, action, errors, install })
   const [executionId, setExecutionId] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  const lastRunKeyRef = useRef('')
+  const lastStatusRef = useRef('')
   const current = result?.run
   const id = current?.id
   const status = current?.status
+
+  useEffect(() => {
+    if (!onRunUpdate) return
+    if (!current) {
+      if (lastRunKeyRef.current !== '') {
+        lastRunKeyRef.current = ''
+        lastStatusRef.current = ''
+        onRunUpdate(null)
+      }
+      return
+    }
+    const stepStatuses = {}
+    for (const item of current.executions ?? []) {
+      const prev = stepStatuses[item.stepId]
+      if (item.status === 'active' || item.status === 'failed' || !prev) stepStatuses[item.stepId] = item.status
+      else if (item.status === 'succeeded' && prev !== 'active' && prev !== 'failed') stepStatuses[item.stepId] = item.status
+    }
+    const previous = lastStatusRef.current
+    const transitioned = Boolean(previous && previous !== current.status && terminal(current.status))
+    const payload = { id: current.id, status: current.status, stepStatuses, transitioned }
+    const signature = JSON.stringify(payload)
+    if (lastRunKeyRef.current === signature) return
+    lastRunKeyRef.current = signature
+    lastStatusRef.current = current.status
+    onRunUpdate(payload)
+  }, [current, onRunUpdate])
+
   useEffect(() => {
     if (!id || terminal(status)) return
     let active = true
@@ -99,8 +128,8 @@ export function RunPanel({ saved, catalog, available, action, errors, install })
     } catch (error) { setFailure(error.message) } finally { setBusy(false) }
   }
   const execution = current?.executions.find(item => item.id === executionId)
-  return <div className="split-panel">
-    <section className="page-panel stack">
+  return <div className="stack">
+    <section className="stack">
       <header><p className="kicker">Workflow runner</p><h2>{saved.workflow.kind === 'template' ? 'Resolve template' : 'Start a run'}</h2></header>
       <code>{saved.key}</code>
       {saved.workflow.kind === 'template' ? <>
@@ -117,14 +146,14 @@ export function RunPanel({ saved, catalog, available, action, errors, install })
         {busy ? 'Working…' : saved.workflow.kind === 'template' ? 'Resolve' : 'Run workflow'}
       </button></div>
     </section>
-    <section className="page-panel side stack">
+    <section className="form-section stack">
       <header><p className="kicker">Run progress</p><h2>Execution</h2></header>
       {current ? <>
         <div className="spread"><span className="badge" aria-live="polite">{current.status}</span>
           {!terminal(current.status) && <button onClick={() => api.cancel(id).catch(error => setFailure(error.message))}>Cancel run</button>}</div>
         {current.error && <details className="panel-group"><summary className="error">Run failed</summary><pre>{current.error.message}</pre></details>}
         <div className="execution-list">{current.executions.map(item =>
-          <button key={item.id} aria-pressed={executionId === item.id} onClick={() => setExecutionId(item.id)}>
+          <button key={item.id} aria-pressed={executionId === item.id} onClick={() => { setExecutionId(item.id); onFocusStep?.(item.stepId) }}>
             <span>{runNames.get(item.stepId) ?? 'Step'}</span><span>{item.status}</span></button>)}</div>
         {execution && <><h3>{runNames.get(execution.stepId) ?? 'Step'} outputs</h3><pre>{JSON.stringify(execution.outputs ?? null, null, 2)}</pre></>}
         <details className="panel-group"><summary>Run events</summary><ol>{result.events.map(event => <li key={event.id}>
@@ -154,7 +183,7 @@ function Difference({ before, after }) {
   </div>
 }
 
-export function ProposalPanel({ draft, refresh, accept, grant }) {
+export function ProposalPanel({ draft, refresh, accept, grant, onProposalUpdate }) {
   const [proposals, setProposals] = useState([])
   const [error, setError] = useState('')
   const [stub, setStub] = useState(null)
@@ -208,8 +237,27 @@ export function ProposalPanel({ draft, refresh, accept, grant }) {
   const preview = proposal?.preview
   const before = stepLabels(draft.workflow, draft.layout)
   const after = preview ? stepLabels(preview.workflow, draft.layout) : before
-  return <div className="split-panel">
-    <section className="page-panel stack">
+
+  const lastProposalSigRef = useRef('')
+
+  useEffect(() => {
+    if (!onProposalUpdate) return
+    const pendingCount = proposals.filter(item => item.status === 'pending' || item.status === 'stale').length
+    const diff = {}
+    if (preview?.changes && ['pending', 'stale'].includes(proposal?.status)) {
+      for (const item of preview.changes) {
+        diff[item.id] = !item.before ? 'added' : !item.after ? 'removed' : 'changed'
+      }
+    }
+    const payload = { pendingCount, diff }
+    const signature = JSON.stringify(payload)
+    if (lastProposalSigRef.current === signature) return
+    lastProposalSigRef.current = signature
+    onProposalUpdate(payload)
+  }, [proposals, proposal?.proposalId, proposal?.status, preview, onProposalUpdate])
+
+  return <div className="stack">
+    <section className="stack">
       <header><p className="kicker">Bound workflow</p><h2>Assistant review</h2></header>
       <code>{draft.key}</code>
       <div className="actions"><button className="primary" onClick={open}>Open Assistant</button><button onClick={load}>Refresh proposals</button></div>
@@ -217,10 +265,14 @@ export function ProposalPanel({ draft, refresh, accept, grant }) {
         <p className="muted">This sample proposes an edit against the current draft.</p>
         <button disabled={pending} onClick={stage}>Stage sample proposal</button></section>}
       {error && <p className="error" role="alert">{error}</p>}
-      {proposals.map((item, index) => <button key={item.proposalId} onClick={() => setChosen(item.proposalId)}
-        aria-pressed={item.proposalId === proposal?.proposalId}>Proposal {index + 1} · {item.status}</button>)}
+      <div className="operation-list">
+        {proposals.map((item, index) => <button key={item.proposalId} onClick={() => setChosen(item.proposalId)}
+          aria-pressed={item.proposalId === proposal?.proposalId}>
+          Proposal {index + 1} · {item.status}
+        </button>)}
+      </div>
     </section>
-    <section className="page-panel side stack">
+    <section className="form-section stack">
       <header><p className="kicker">Review changes</p><h2>Draft impact</h2></header>
       {proposal ? <>
         <span className="badge">{proposal.status}</span>
@@ -248,7 +300,7 @@ export function ProposalPanel({ draft, refresh, accept, grant }) {
   </div>
 }
 
-export function Dialog({ title, close, children, anchor }) {
+export function Dialog({ title, close, children, anchor, className = '' }) {
   const element = useRef(null)
   useEffect(() => {
     element.current.showModal()
@@ -261,7 +313,7 @@ export function Dialog({ title, close, children, anchor }) {
     left: Math.max(12, Math.min(window.innerWidth - width - 12, anchor.x)),
     top: Math.max(12, Math.min(window.innerHeight - height - 12, anchor.y)),
   } : undefined
-  return <dialog ref={element} className="dialog" style={placement} aria-label={title} onCancel={event => { event.preventDefault(); close() }}
+  return <dialog ref={element} className={'dialog' + (className ? ' ' + className : '')} style={placement} aria-label={title} onCancel={event => { event.preventDefault(); close() }}
     onClick={event => { if (event.target === element.current) close() }}>
     <section className="stack">
       <div className="spread"><h2>{title}</h2><button aria-label="Close dialog" onClick={close}>Close</button></div>

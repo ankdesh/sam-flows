@@ -3,6 +3,22 @@ export const edgeKey = id => ({ kind: 'edge', id })
 export const humanize = id => id.replaceAll('-', ' ').replace(/^./, first => first.toUpperCase())
 export const filename = key => key.split('/').at(-1)
 export const folder = key => key.split('/').slice(0, -1).join('/')
+
+/** Return the merged operations valid for a workflow's declared application. */
+export function operationsForWorkflow(catalog, application) {
+  if (!catalog) return []
+  if (!catalog.hierarchy) return catalog.operations ?? []
+  const global = catalog.hierarchy.global ?? []
+  const scoped = application ? (catalog.hierarchy.applications?.[application] ?? []) : []
+  return [...global, ...scoped]
+}
+
+/** Return hierarchical catalog entries annotated with their scope ('global' or 'application'). */
+export function hierarchicalCatalogEntries(catalog) {
+  if (!catalog) return { global: [], applications: {} }
+  if (catalog.hierarchy) return catalog.hierarchy
+  return { global: catalog.operations ?? [], applications: {} }
+}
 export const labelKey = label => label.trim().toLowerCase()
 export const edgeId = (source, index) => source + ':' + index
 export const edgeParts = id => {

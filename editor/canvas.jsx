@@ -3,9 +3,28 @@ import { BaseEdge, ConnectionLineType, Controls, Handle, MarkerType, Position, R
 import { backEdges, edgeId, edgeKey, humanize, stepAt, stepKey, stepLabel } from './graph-model.js'
 import { stepSize, transitionRoute } from './routing.js'
 
+const STEP_STATUS_LABELS = {
+  queued: 'Queued',
+  active: 'Running',
+  succeeded: 'Done',
+  failed: 'Failed',
+  added: 'Added',
+  changed: 'Edited',
+  removed: 'Removed',
+}
+
 function StepNode({ data, selected }) {
-  return <div className={'step-node' + (selected ? ' selected' : '')}>
+  const badge = data.diff ? STEP_STATUS_LABELS[data.diff] : data.runStatus ? STEP_STATUS_LABELS[data.runStatus] : ''
+  const badgeKind = data.diff || data.runStatus
+  const classes = [
+    'step-node',
+    selected && 'selected',
+    data.diff && `step-node--${data.diff}`,
+    data.runStatus && `step-node--run-${data.runStatus}`,
+  ].filter(Boolean).join(' ')
+  return <div className={classes}>
     <Handle type="target" position={Position.Left} className="input-handle" />
+    {badge && <span className={`node-status-badge node-status-badge--${badgeKind}`}>{badge}</span>}
     <div className="node-runtime"><span className="node-symbol">{data.symbol}</span>{data.runtime}</div>
     <strong title={data.title}>{data.title}</strong>
     {data.summary && <div className="node-detail">{data.summary}</div>}
@@ -53,12 +72,16 @@ export function ContextMenu({ menu, items, close, select }) {
 }
 
 export default function Canvas({ draft, catalog, diagnostics, selected, select, selection, setSelection, onConnect,
-  onReconnect, onPlace, onMove, fitRequest, keyboard, menu, setMenu, menuItems, snap }) {
+  onReconnect, onPlace, onMove, fitRequest, focusRequest, keyboard, menu, setMenu, menuItems, snap, theme,
+  stepStatuses = {}, proposalDiff = {} }) {
   const surface = useRef(null)
   const [instance, setInstance] = useState(null)
   const [moving, setMoving] = useState({})
+  const [measured, setMeasured] = useState({})
   const edgeIssues = useMemo(() => new Set(diagnostics.map(item => item.target)), [diagnostics])
   const loops = useMemo(() => backEdges(draft.workflow), [draft.workflow])
+  const wireColor = theme?.wireColor ?? '#27759c'
+  const problemWireColor = theme?.problemWireColor ?? '#a34825'
   const positionFor = id => Object.hasOwn(moving, id) ? moving[id] : draft.layout[id] ?? { x: 0, y: 0 }
   const geometry = draft.workflow.workflow.map(step => ({ ...positionFor(step.id), ...stepSize }))
   const returnSources = new Map(draft.workflow.workflow.filter(step => step.transitions?.some(route =>
@@ -70,7 +93,7 @@ export default function Canvas({ draft, catalog, diagnostics, selected, select, 
     const returnLane = positionFor(route.to).x <= positionFor(step.id).x + stepSize.width ? returnSources.get(step.id) : 0
     return { id, source: step.id, target: route.to, type: 'transition', selected: selected?.kind === 'edge' && selected.id === id,
       ariaLabel: `Transition ${stepLabel(draft, step.id)} to ${stepLabel(draft, route.to)}, route ${index + 1}${problem ? ', needs input' : ''}`,
-      markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15, color: problem ? '#a34825' : '#27759c' },
+      markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15, color: problem ? problemWireColor : wireColor },
       data: { geometry, problem, returnLane, loop: loops.has(id), parallelIndex: siblings.indexOf(index), parallelCount: siblings.length,
         label: loops.has(id) ? 'Loop' : route.each !== undefined ? 'Fan-out' : route.otherwise ? 'Otherwise' :
           route.when ? String(route.when.equals) : route.joinKey ? 'Join' : '' } }
@@ -79,10 +102,14 @@ export default function Canvas({ draft, catalog, diagnostics, selected, select, 
     const operation = catalog.operations.find(item => item.id === step.operation)
     const runtime = catalog.executors.find(item => item.id === operation?.executor)?.runtime
     const name = stepLabel(draft, step.id)
-    return { id: step.id, type: 'step', position: positionFor(step.id), style: stepSize, selected: selection.has(step.id),
+    return { id: step.id, type: 'step', position: positionFor(step.id), style: stepSize,
+      ...(measured[step.id] ? { measured: measured[step.id] } : {}),
+      selected: selection.has(step.id),
       ariaLabel: name,
       data: { title: name, runtime: runtimes[runtime] ?? 'Operation',
         symbol: symbols[runtime] ?? '◇',
+        runStatus: stepStatuses[step.id],
+        diff: proposalDiff[step.id],
         summary: draft.workflow.entry === step.id ? 'Entry step' : step.join ? 'Join ' + step.join.required.length + ' inputs' :
           step.hyperparameters?.limit !== undefined ? 'Limit ' + Number(step.hyperparameters.limit).toLocaleString() :
             name !== humanize(step.operation) ? humanize(step.operation) : undefined } }
@@ -94,6 +121,11 @@ export default function Canvas({ draft, catalog, diagnostics, selected, select, 
     const frame = requestAnimationFrame(() => instance.fitView({ padding: 0.19, maxZoom: 1.08 }))
     return () => cancelAnimationFrame(frame)
   }, [fitRequest, instance])
+  useEffect(() => {
+    if (!instance || !focusRequest?.id) return
+    const frame = requestAnimationFrame(() => instance.fitView({ nodes: [{ id: focusRequest.id }], padding: 0.5, maxZoom: 1.15, duration: 220 }))
+    return () => cancelAnimationFrame(frame)
+  }, [focusRequest, instance])
   const screenPoint = event => 'changedTouches' in event ? event.changedTouches[0] : event
   const openMenu = (event, target) => {
     event.preventDefault()
@@ -121,12 +153,16 @@ export default function Canvas({ draft, catalog, diagnostics, selected, select, 
       } else keyboard(event)
     }}>
     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setInstance}
-      connectionLineType={ConnectionLineType.Step} connectionLineStyle={{ stroke: '#27759c', strokeWidth: 2 }}
+      connectionLineType={ConnectionLineType.Step} connectionLineStyle={{ stroke: wireColor, strokeWidth: 2 }}
       minZoom={0.18} maxZoom={2.5} snapToGrid={snap} snapGrid={[16, 16]} edgesReconnectable
       deleteKeyCode={null} multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
       onNodesChange={changes => {
         const positions = changes.filter(change => change.type === 'position' && change.position)
+        const dimensions = changes.filter(change => change.type === 'dimensions' && change.dimensions)
         const changesToSelection = changes.filter(change => change.type === 'select')
+        if (dimensions.length) setMeasured(previous => ({
+          ...previous, ...Object.fromEntries(dimensions.map(change => [change.id, change.dimensions])),
+        }))
         if (positions.length) setMoving(previous => ({
           ...previous, ...Object.fromEntries(positions.map(change => [change.id, change.position])),
         }))

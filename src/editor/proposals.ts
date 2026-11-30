@@ -101,7 +101,7 @@ export class Proposals {
     const edits = changeset as Edit[]
     const workflow = applyEdits(draft.workflow, edits)
     checkDraftWorkflow(workflow)
-    const { operations } = this.drafts.contracts()
+    const { operations } = this.drafts.contracts(workflow.application)
     const available = new Set(operations.map(operation => operation.id))
     for (const step of workflow.workflow) {
       if (!available.has(step.operation)) problem('UNKNOWN_OPERATION', 'Select an operation from the catalog.')

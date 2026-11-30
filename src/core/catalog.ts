@@ -8,6 +8,7 @@ import { canonical } from '../contracts/validation.js'
 import { problem, type Schema } from '../contracts/types.js'
 
 export const root = fileURLToPath(new URL('../../', import.meta.url))
+const APPLICATION_ID = /^[a-z][a-z0-9-]{0,79}$/
 const validator = new Ajv({ strict: false, ownProperties: true, addUsedSchema: false })
 const checks = new WeakMap<Schema, ReturnType<typeof validator.compile>>()
 const schemas = new Map<string, Schema>()
@@ -103,7 +104,7 @@ export class CatalogV2 {
 
   applicationOperations(id: string): string {
     const directory = join(this.applicationRoot, id)
-    if (!/^[a-z][a-z0-9-]{0,79}$/.test(id) ||
+    if (!APPLICATION_ID.test(id) ||
         !existsSync(directory) || !statSync(directory).isDirectory() ||
         realpathSync(directory) !== join(realpathSync(this.applicationRoot), id)) {
       problem('APPLICATION', 'Unknown or invalid application: ' + id)
@@ -114,6 +115,20 @@ export class CatalogV2 {
       problem('APPLICATION', 'Invalid operation directory for application: ' + id)
     }
     return operations
+  }
+
+  /** List application IDs that exist under applicationRoot with an operations folder. */
+  applications(): string[] {
+    if (!existsSync(this.applicationRoot)) return []
+    const rootReal = realpathSync(this.applicationRoot)
+    return readdirSync(this.applicationRoot, { withFileTypes: true })
+      .filter(item => item.isDirectory() && !item.name.startsWith('.') && APPLICATION_ID.test(item.name))
+      .filter(item => {
+        const directory = join(this.applicationRoot, item.name)
+        return realpathSync(directory) === join(rootReal, item.name) && existsSync(join(directory, 'operations'))
+      })
+      .map(item => item.name)
+      .sort()
   }
 
   private load<T extends { id: string; directory: string }>(
@@ -132,6 +147,14 @@ export class CatalogV2 {
     return entries
   }
 
+  private validateEntries(operations: Map<string, Operation>, executors: Map<string, Executor>): void {
+    for (const executor of executors.values()) validateExecutor(executor)
+    for (const operation of operations.values()) {
+      if (!executors.has(operation.executor)) problem('CATALOG_REFERENCE', 'Missing executor: ' + operation.executor)
+      validateOperation(operation)
+    }
+  }
+
   read(application?: string) {
     const executors = this.load<Executor>('executor')
     const operations = this.load<Operation>('operation')
@@ -144,11 +167,25 @@ export class CatalogV2 {
         }
       }
     }
-    for (const executor of executors.values()) validateExecutor(executor)
-    for (const operation of operations.values()) {
-      if (!executors.has(operation.executor)) problem('CATALOG_REFERENCE', 'Missing executor: ' + operation.executor)
-      validateOperation(operation)
-    }
+    this.validateEntries(operations, executors)
     return { operations, executors }
+  }
+
+  /** Return global catalog entries and each application's scoped operations separately. */
+  readHierarchy() {
+    const executors = this.load<Executor>('executor')
+    const operations = this.load<Operation>('operation')
+    this.validateEntries(operations, executors)
+    const applications = new Map<string, Map<string, Operation>>()
+    for (const application of this.applications()) {
+      const directory = this.applicationOperations(application)
+      const scoped = existsSync(directory) ? this.load<Operation>('operation', directory) : new Map<string, Operation>()
+      for (const id of scoped.keys()) {
+        if (operations.has(id)) problem('CATALOG_DUPLICATE', 'Duplicate operation ID: ' + id)
+      }
+      this.validateEntries(scoped, executors)
+      applications.set(application, scoped)
+    }
+    return { operations, executors, applications }
   }
 }

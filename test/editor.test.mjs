@@ -150,3 +150,36 @@ test('the editor rejects incomplete transitions and resolves and runs the Log re
   writeFileSync(file, stringify(arranged))
   assert.equal((await request('/workflows/' + resolved.key)).revision, resolved.revision)
 })
+
+test('catalog hierarchy exposes application operations and supports application-scoped editor checks', async t => {
+  const { request, workspace } = await serve(t)
+  const catalogResponse = await request('/catalog')
+  assert(catalogResponse.hierarchy.global.some(op => op.id === 'parse-log'))
+  assert(!catalogResponse.hierarchy.global.some(op => op.id === 'drain-parse-log'))
+  assert(catalogResponse.hierarchy.applications['log-analysis']?.some(op => op.id === 'drain-parse-log'))
+
+  const scopedCatalog = await request('/catalog?application=log-analysis')
+  assert(scopedCatalog.operations.some(op => op.id === 'drain-parse-log'))
+  assert(scopedCatalog.operations.some(op => op.id === 'parse-log'))
+
+  const appFlowDir = join(root, 'applications/log-analysis/workflows/extract-log-values')
+  cpSync(appFlowDir, join(workspace, 'extract-log-values'), { recursive: true })
+  const key = 'extract-log-values/template.yaml'
+  const opened = await request('/workflows/' + encodeURIComponent(key))
+  assert.equal(opened.workflow.application, 'log-analysis')
+  assert.deepEqual(await request('/workflows/' + encodeURIComponent(key) + '/diagnostics'), [])
+
+  const { credential } = await request('/workflows/' + encodeURIComponent(key) + '/assistant', {})
+  const auth = { Authorization: 'Bearer ' + credential }
+  const { digest } = await request('/assistant/operation-schema')
+  const context = await request('/assistant/workflows/' + encodeURIComponent(key) + '/context', undefined, 200, auth)
+  assert(context.operations.some(op => op.id === 'drain-parse-log'))
+
+  const parseStep = opened.workflow.workflow.find(step => step.id === 'parse')
+  const updatedStep = { ...parseStep, hyperparameters: { ...parseStep.hyperparameters, depth: 5 } }
+  delete updatedStep.transitions
+  const preview = await request('/assistant/workflows/' + encodeURIComponent(key) + '/preview', {
+    baseRevision: opened.revision, digest, edits: [{ kind: 'putStep', step: updatedStep }],
+  }, 200, auth)
+  assert.equal(preview.changes[0].after.hyperparameters.depth, 5)
+})

@@ -80,10 +80,18 @@ export function createEditorServer(options: { workspace?: string; state?: string
     const get = method === 'GET'
     const post = method === 'POST'
     let result: unknown
-    if (domain === 'catalog' && get) result = drafts.contracts()
+    if (domain === 'catalog' && get) {
+      const application = url.searchParams.get('application') ?? undefined
+      const hierarchy = drafts.catalogHierarchy()
+      result = application === undefined ? hierarchy : { ...drafts.contracts(application), hierarchy: hierarchy.hierarchy }
+    }
     else if (domain === 'workflows' && !key && get) result = drafts.keys()
     else if (domain === 'workflows' && !key && post) {
-      result = drafts.create(string(data.key), data.id === undefined ? undefined : string(data.id))
+      result = drafts.create(
+        string(data.key),
+        data.id === undefined ? undefined : string(data.id),
+        data.application === undefined ? undefined : string(data.application),
+      )
     }
     else if (domain === 'workflows' && key) {
       if (!action && get) result = drafts.get(key)
@@ -92,7 +100,7 @@ export function createEditorServer(options: { workspace?: string; state?: string
       else if (action === 'yaml' && post) result = { yaml: yamlText(drafts.get(key)) }
       else if (action === 'diagnostics' && get) {
         const draft = drafts.get(key)
-        result = graphDiagnostics(draft.workflow, drafts.contracts().operations, draft.review)
+        result = graphDiagnostics(draft.workflow, drafts.contracts(draft.workflow.application).operations, draft.review)
       } else if (action === 'resolve' && post) result = await runner.resolve(key, string(data.revision), record(data.values), record(data.context))
       else if (action === 'run' && post) result = runner.start(key, string(data.revision), record(data.inputs))
       else if (action === 'assistant' && post) result = proposals.grant(key)
@@ -106,7 +114,7 @@ export function createEditorServer(options: { workspace?: string; state?: string
       else if (key === 'workflows' && action && id) {
         proposals.authorize(action, request.headers.authorization)
         const { workflow, revision } = drafts.get(action)
-        if (id === 'context' && get) result = { workflowKey: action, revision, workflow, ...drafts.contracts() }
+        if (id === 'context' && get) result = { workflowKey: action, revision, workflow, ...drafts.contracts(workflow.application) }
         else if (id === 'preview' && post) result = proposals.preview(action, string(data.baseRevision), string(data.digest), data.edits)
         else if (id === 'proposals' && post) result = proposals.stage(action, string(data.proposalId), string(data.baseRevision), string(data.digest), data.edits)
         else if (id === 'proposals' && path[4] && get) result = proposals.get(action, path[4])

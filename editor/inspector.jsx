@@ -287,13 +287,32 @@ export function TransitionInspector({ draft, selected, catalog, change, errors, 
   </div>
 }
 
-export function WorkflowSettings({ draft, change, errors }) {
+export function WorkflowSettings({ draft, change, errors, applications = [], catalog }) {
   const workflow = draft.workflow
+  const [appError, setAppError] = useState('')
   const update = (key, value) => change(draft => {
     if (value === undefined) delete draft.workflow[key]
     else draft.workflow[key] = value
   })
+  const changeApplication = nextApp => {
+    const globalOps = new Set((catalog?.hierarchy?.global ?? catalog?.operations ?? []).map(op => op.id))
+    const allowedScoped = new Set((nextApp ? (catalog?.hierarchy?.applications?.[nextApp] ?? []) : []).map(op => op.id))
+    const incompatible = workflow.workflow.filter(step => !globalOps.has(step.operation) && !allowedScoped.has(step.operation))
+    if (incompatible.length) {
+      setAppError(`Steps (${incompatible.map(step => stepLabel(draft, step.id)).join(', ')}) require application "${workflow.application}".`)
+      return
+    }
+    setAppError('')
+    update('application', nextApp || undefined)
+  }
   return <div className="stack"><header><p className="kicker">Workflow</p><h2>Workflow settings</h2></header>
+    {applications.length > 0 && <label className="field"><span>Application</span>
+      <select value={workflow.application ?? ''} onChange={event => changeApplication(event.target.value)}>
+        <option value="">Global catalog only</option>
+        {applications.map(appId => <option key={appId} value={appId}>{appId}</option>)}
+      </select>
+      {appError && <small role="alert" className="error">{appError}</small>}
+    </label>}
     <Field name="Description" field="workflow/description" value={workflow.info.description ?? ''} schema={{ type: 'string' }}
       change={value => update('info', { ...workflow.info, description: value })} />
     <Field name="Tags (JSON)" field="workflow/tags" value={workflow.info.tags ?? []} errors={errors}

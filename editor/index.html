@@ -1,8 +1,23 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+try {
+  var raw = localStorage.getItem('sam-flows:workflow-editor:preferences')
+  var theme = raw ? JSON.parse(raw).themeId : 'system'
+  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+  var resolved = theme === 'obsidian' ? 'obsidian' : theme === 'light' ? 'light' : (dark ? 'obsidian' : 'light')
+  document.documentElement.dataset.theme = resolved
+  document.querySelector('meta[name="color-scheme"]').content = theme === 'obsidian' ? 'dark' : theme === 'light' ? 'light' : 'light dark'
+} catch {}
+</script>
 <title>Sam-flows workflow editor</title>
+</head>
+<body>
 <div id="root"></div>
 <script type="module" src="/main.jsx"></script>
+</body>
 </html>

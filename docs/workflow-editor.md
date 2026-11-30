@@ -25,13 +25,16 @@ To start the editor in the foreground after setup, run `npm run editor`. For tha
 
 ## Edit and run
 
-- Use **File → New workflow** to enter a filename and save location. Use **File → Open workflow** to search the workspace by filename or folder. The toolbar shows the active filename and save state.
-- Use **Add step** to choose an operation. Drag steps to position them. Use **Arrange** for automatic placement and **Fit view** to center the graph. Use **Options → Rename step** in the inspector to change a step name.
-- Select a step to edit its parameters in the right inspector. Select a transition to edit its condition, fan-out, join key, and input bindings.
+- Use **File → New workflow** to enter a filename, save location, and optional application. Use **File → Open workflow** to browse workspace folders or search workflows by path. The header shows the active filename, and the status strip shows the draft state, workflow kind, and declared application.
+- Use **Add step** to choose an operation from the global or application catalog. Drag steps to position them. Use **Arrange** for automatic placement and **Fit view** to center the graph. Use **Options → Rename step** in the right panel to change a step name.
+- Keep the workflow graph visible on the left while switching tabs in the right panel: **Workflow**, **Catalog**, **Resolve & run**, and **Assistant review**. Use **Panels** or drag the panel divider to collapse, expand, or resize the right panel.
+- On the **Workflow** tab, select a step to edit its parameters or select a transition to edit its condition, fan-out, join key, and input bindings.
+- On the **Catalog** tab, browse the hierarchical **Global** (`operations/`) and **Applications** (`applications/<app>/operations/`) groups, filter by scope or runtime, inspect schemas, and add operations to the workflow.
 - Drag an output handle to another step to add a transition. Drag it to empty space to choose a new operation there. Right-click the canvas, a step, or a transition for its actions. Use Shift+F10 for the keyboard menu. Use the inspector action menu when you work without a pointer.
 - **Save** writes the current draft to workflow YAML. The top-level `layout` mapping stores step coordinates and names. The Node and Python orchestrators exclude this section from execution. Changing or deleting it keeps the semantic revision. Use **File → YAML preview** to inspect the workflow IDs and settings that the runner reads.
-- Use **Resolve & run** to resolve a saved template. Choose a step by name to supply hyperparameter overrides. Supply preparation context as a JSON object. The editor opens the resolved YAML after resolution. Keep any generated program files beside that YAML.
-- To run the resolved workflow, enter the workflow inputs and select **Run workflow**. For the Log report fixtures, use `{"file":"normal.log"}` or `{"file":"alternate.log"}`. Select a step execution to see its outputs.
+- On the **Resolve & run** tab, resolve a saved template by choosing a step and supplying hyperparameter overrides and preparation context. The editor opens the resolved YAML after resolution. Keep any generated program files beside that YAML.
+- To run the resolved workflow, enter the workflow inputs and select **Run workflow**. For the Log report fixtures, use `{"file":"normal.log"}` or `{"file":"alternate.log"}`. Select a step execution to focus that step on the graph and view its outputs.
+- Use the header theme toggle or **Edit → Preferences…** (`Ctrl/⌘+,`) to switch between **Clean (Light)**, **Obsidian (Dark)**, and **System** appearance profiles.
 
 For model-backed resolution or execution, set `workflow_editor.dsh_product` in the service JSON file or set `WORKFLOW_EDITOR_DSH_PRODUCT`. Use a prepared Sam-flows product with the installed dsh packages and a built runner profile. Supply the provider settings from the [Bedrock tutorial](tutorial-bedrock-workflow.md) in the launcher environment. The backend uses the product's `workflow-runner-ai` profile and the same run state as the editor.
 

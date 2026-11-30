@@ -88,14 +88,15 @@ export class Drafts {
     return [...keys].sort()
   }
 
-  create(key: string, id?: string) {
+  create(key: string, id?: string, application?: string) {
     const path = this.path(key)
     const stem = basename(key).replace(/\.ya?ml$/i, '')
     id ??= (/^[a-zA-Z]/.test(stem) ? stem : 'workflow-' + stem).slice(0, 80)
     if (!identifier.test(id)) problem('WORKFLOW_ID', 'Enter a valid workflow ID.')
+    if (application !== undefined) this.catalog.applicationOperations(application)
     if (existsSync(path) || existsSync(this.recordPath(key))) problem('WORKFLOW_EXISTS', 'Choose another workflow file.')
     const workflow: Workflow = {
-      schemaVersion: 2, kind: 'template', id, info: {}, entry: '',
+      schemaVersion: 2, kind: 'template', id, ...(application ? { application } : {}), info: {}, entry: '',
       inputs: { type: 'object', properties: {}, additionalProperties: false }, workflow: [],
     }
     this.write(key, { workflow, layout: {}, savedRevision: null, savedLayout: {} })
@@ -169,7 +170,7 @@ export class Drafts {
     const path = this.path(key)
     const source = yamlText(record)
     inspect(source, this.catalog, dirname(path))
-    const diagnostics = graphDiagnostics(record.workflow, this.contracts().operations, record.review)
+    const diagnostics = graphDiagnostics(record.workflow, this.contracts(record.workflow.application).operations, record.review)
     if (diagnostics.length) problem('INVALID_GRAPH', diagnostics[0].message, diagnostics[0].target)
     const disk = this.disk(key)
     if (disk && hash(disk.layout) !== hash(record.savedLayout)) problem('STALE_LAYOUT', 'The saved layout changed. Reopen the workflow before saving.')
@@ -189,11 +190,30 @@ export class Drafts {
     return { path, source, workflow }
   }
 
-  contracts() {
-    const { operations, executors } = this.catalog.read()
+  private strip<T extends { directory: string }>(entries: Iterable<T>) {
+    return [...entries].map(({ directory: _, ...entry }) => entry)
+  }
+
+  contracts(application?: string) {
+    const { operations, executors } = this.catalog.read(application)
     return {
-      operations: [...operations.values()].map(({ directory: _, ...operation }) => operation as Contract),
-      executors: [...executors.values()].map(({ directory: _, ...executor }) => executor),
+      operations: this.strip(operations.values()) as Contract[],
+      executors: this.strip(executors.values()),
+    }
+  }
+
+  catalogHierarchy() {
+    const { operations, executors, applications } = this.catalog.readHierarchy()
+    const global = this.strip(operations.values()) as Contract[]
+    return {
+      operations: global,
+      executors: this.strip(executors.values()),
+      hierarchy: {
+        global,
+        applications: Object.fromEntries(
+          [...applications.entries()].map(([id, scoped]) => [id, this.strip(scoped.values()) as Contract[]]),
+        ),
+      },
     }
   }
 }
