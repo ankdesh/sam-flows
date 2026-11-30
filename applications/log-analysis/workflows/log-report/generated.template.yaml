@@ -69,7 +69,7 @@
       ],
       "derivedParameters": {
         "program": {
-          "generatePython": "Return only Python source. Define parse(lines, timestamp_format). Return a tuple of success durations, failure durations, and invalid-line count. Lines contain a timestamp, status code, and integer duration in milliseconds. Split on whitespace for primary format or pipe for alternate format. HTTP status >= 400 is a failure."
+          "generatePython": "Return only Python source. Define parse(lines: list[str], timestamp_format: str) -> tuple[list[int], list[int], int]. The caller supplies a list of individual lines. Iterate over that list directly. The timestamp_format argument is either the literal string 'primary' or 'alternate'. Use it to choose the separator. For 'primary', split each line on whitespace. For 'alternate', split it on the pipe character. Each line has three fields: a timestamp to skip, an integer HTTP status, and an integer duration in milliseconds. Count lines with the wrong separator or invalid numbers as invalid. Put durations with HTTP status >= 400 in the failure list. Return the success list, failure list, and invalid-line count. For example, parse(['10:00 200 10', '10:01 500 20'], 'primary') returns ([10], [20], 0)."
         }
       }
     },

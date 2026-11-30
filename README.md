@@ -33,6 +33,8 @@ Each host has its own default v2 state directory. Use `WORKFLOW_STATE` to select
 
 ## Define a workflow
 
+For visual editing, see the [workflow editor guide](docs/workflow-editor.md). The editor serves a local application and HTTP API.
+
 Start with the example template. Resolve it with the dsh runner. Pass settings in a JSON object keyed by step ID with `--values`. Give model resolvers their preparation data with `--context`. Resolved YAML holds hyperparameter values and derived parameter values. It can refer to a saved program beside the YAML. Keep those files together when you move a resolved workflow.
 
 A transition uses `to` and named `inputs`. A binding can supply a literal or a JSON Pointer into the workflow input, current step input, current output, or current fan-out item. A transition can use `when` to match an output value or `otherwise` to run when other transitions do not match. Use `each` to send every array item to a separate step execution. Use `joinKey` with a target step that declares `join.required`.
