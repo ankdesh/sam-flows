@@ -171,7 +171,7 @@ export class CatalogV2 {
     return { operations, executors }
   }
 
-  /** Return global catalog entries and each application's scoped operations separately. */
+  /** Return shared catalog entries and each application's scoped operations separately. */
   readHierarchy() {
     const executors = this.load<Executor>('executor')
     const operations = this.load<Operation>('operation')

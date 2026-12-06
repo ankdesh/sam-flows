@@ -167,7 +167,7 @@ test('resolves and reports executions with readable step names', async ({ page }
   await page.getByRole('tab', { name: 'Resolve & run' }).click()
   await expect(node(page, 'parse')).toBeVisible()
   const runPanel = page.getByRole('tabpanel', { name: 'Resolve & run' })
-  const step = runPanel.getByLabel('Override parameters for step')
+  const step = runPanel.getByLabel('Override hyperparameters for step')
   await step.selectOption({ label: name })
   await runPanel.getByLabel('Limit').fill('1500')
   await runPanel.getByLabel('Limit').press('Tab')
@@ -186,7 +186,7 @@ test('supports right panel resize/collapse, hierarchical catalog, dark mode, and
   await page.getByRole('tab', { name: 'Catalog' }).click()
   await expect(node(page, 'parse')).toBeVisible()
   const catalogRegion = page.getByRole('region', { name: 'Catalog hierarchy' })
-  await expect(catalogRegion.getByText('Global (operations/)')).toBeVisible()
+  await expect(catalogRegion.getByText('Shared (operations/)')).toBeVisible()
   await expect(catalogRegion.getByText('log-analysis')).toBeVisible()
 
   const resizer = page.getByRole('separator', { name: 'Resize right panel' })

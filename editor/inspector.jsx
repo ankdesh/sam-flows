@@ -152,7 +152,7 @@ function Derived({ step, kind, contract, change, errors }) {
 }
 
 export function StepInspector({ draft, selected, catalog, change, errors, select, diagnostics }) {
-  const [tab, setTab] = useState('Parameters')
+  const [tab, setTab] = useState('Hyperparameters')
   const step = stepAt(draft, selected)
   if (!step) return null
   const contract = catalog.operations.find(operation => operation.id === step.operation)
@@ -166,10 +166,10 @@ export function StepInspector({ draft, selected, catalog, change, errors, select
   return <div className="stack">
     <header><p className="kicker">Workflow step</p><h2>{stepLabel(draft, step.id)}</h2>
       {stepLabel(draft, step.id) !== humanize(step.operation) && <p className="muted">{humanize(step.operation)}</p>}</header>
-    <div className="tabs" aria-label="Step inspector">{['Parameters', 'Inputs', 'Outputs'].map(name =>
+    <div className="tabs" aria-label="Step inspector">{['Hyperparameters', 'Inputs', 'Outputs'].map(name =>
       <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>
     {diagnostics.filter(item => item.target === step.id).map(item => <p className="error" key={item.message}>{item.message}</p>)}
-    {tab === 'Parameters' && <>
+    {tab === 'Hyperparameters' && <>
       <SchemaFields schema={contract?.hyperparameters} values={step.hyperparameters} prefix={prefix + '/parameters'}
         update={value => edit('hyperparameters', value)} errors={errors} />
       <Derived step={step} kind={draft.workflow.kind} contract={contract} change={change} errors={errors} />
@@ -295,9 +295,9 @@ export function WorkflowSettings({ draft, change, errors, applications = [], cat
     else draft.workflow[key] = value
   })
   const changeApplication = nextApp => {
-    const globalOps = new Set((catalog?.hierarchy?.global ?? catalog?.operations ?? []).map(op => op.id))
+    const sharedOps = new Set((catalog?.hierarchy?.shared ?? catalog?.operations ?? []).map(op => op.id))
     const allowedScoped = new Set((nextApp ? (catalog?.hierarchy?.applications?.[nextApp] ?? []) : []).map(op => op.id))
-    const incompatible = workflow.workflow.filter(step => !globalOps.has(step.operation) && !allowedScoped.has(step.operation))
+    const incompatible = workflow.workflow.filter(step => !sharedOps.has(step.operation) && !allowedScoped.has(step.operation))
     if (incompatible.length) {
       setAppError(`Steps (${incompatible.map(step => stepLabel(draft, step.id)).join(', ')}) require application "${workflow.application}".`)
       return
@@ -305,10 +305,10 @@ export function WorkflowSettings({ draft, change, errors, applications = [], cat
     setAppError('')
     update('application', nextApp || undefined)
   }
-  return <div className="stack"><header><p className="kicker">Workflow</p><h2>Workflow settings</h2></header>
+  return <div className="stack"><header><p className="kicker">Workflow</p><h2>Workflow configuration</h2></header>
     {applications.length > 0 && <label className="field"><span>Application</span>
       <select value={workflow.application ?? ''} onChange={event => changeApplication(event.target.value)}>
-        <option value="">Global catalog only</option>
+        <option value="">Shared catalog only</option>
         {applications.map(appId => <option key={appId} value={appId}>{appId}</option>)}
       </select>
       {appError && <small role="alert" className="error">{appError}</small>}

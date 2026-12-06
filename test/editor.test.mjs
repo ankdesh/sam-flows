@@ -154,8 +154,8 @@ test('the editor rejects incomplete transitions and resolves and runs the Log re
 test('catalog hierarchy exposes application operations and supports application-scoped editor checks', async t => {
   const { request, workspace } = await serve(t)
   const catalogResponse = await request('/catalog')
-  assert(catalogResponse.hierarchy.global.some(op => op.id === 'parse-log'))
-  assert(!catalogResponse.hierarchy.global.some(op => op.id === 'drain-parse-log'))
+  assert(catalogResponse.hierarchy.shared.some(op => op.id === 'parse-log'))
+  assert(!catalogResponse.hierarchy.shared.some(op => op.id === 'drain-parse-log'))
   assert(catalogResponse.hierarchy.applications['log-analysis']?.some(op => op.id === 'drain-parse-log'))
 
   const scopedCatalog = await request('/catalog?application=log-analysis')

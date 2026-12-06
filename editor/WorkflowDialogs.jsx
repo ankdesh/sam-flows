@@ -136,7 +136,7 @@ export function NewWorkflowForm({ applications = [], create }) {
     {applications.length > 0 && <label className="field">
       <span>Application (optional)</span>
       <select value={application} onChange={event => { setAppTouched(true); setApplication(event.target.value) }}>
-        <option value="">Global catalog only</option>
+        <option value="">Shared catalog only</option>
         {applications.map(appId => <option key={appId} value={appId}>{appId}</option>)}
       </select>
     </label>}

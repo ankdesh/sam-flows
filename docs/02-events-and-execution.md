@@ -1,49 +1,46 @@
 # Events and execution
 
-The workflow core owns the execution cursor. Each operation starts after the prior operation has a committed result. Event delivery carries the request and its outcome between the core and the executor. [Architecture and YAML](01-architecture-and-yaml.md)
+The runner engine tracks run state, routes transitions, and dispatches step executions to workers. Event records persist every state change so runs can recover after a restart. See [Architecture and YAML](01-architecture-and-yaml.md) and the [terminology guide](TERMINOLOGY.md).
 
 ## Interfaces
 
-| Interface | Contract |
+| Component | Contract |
 |---|---|
-| Executor catalog | Look up the manifest for an exact executor ID and version. Reject duplicate registrations. |
-| Resolver dispatcher | Call an opted-in resolver with bound hyperparameters and the supplied preparation context. Return any missing hyperparameter values or a structured error. |
-| Execution transport | Deliver a request to the exact executor and return its result or error. The local adapter supports cooperative cancellation. |
-| Transactional run store | Preserve the pinned workflow, event sequence, pending dispatches, attempts, and outputs. Commit each transition and its pending dispatch together. |
+| Catalog | Read operation manifests, executor manifests, and application operations from the catalog directories. |
+| Run store | Save runs, step executions, join buffers, and ordered events atomically per state directory. |
+| Scheduler lock | Hold one exclusive `scheduler.lock` (`flock`) per `WORKFLOW_STATE` directory while `serve` runs. |
+| Worker | Snapshot executor files, verify generated programs, execute the runtime process, and return a worker result. |
 
-An execution request carries the run ID, operation ID, attempt ID, stable operation key, exact executor identity, resolved hyperparameters, and materialized inputs. The executor returns typed JSON or a structured error. Use versioned JSON messages for `run.accepted`, `operation.requested`, `operation.succeeded`, `operation.failed`, `run.interrupted`, and terminal run events. Include an event ID, run ID, sequence, and timestamp. Operation events also carry the operation and attempt IDs.
+## Worker contract
 
-## Dispatch sequence
+The runner sends a JSON worker request matching `schemas/v2/request.schema.json` with `type: "execute"`. The request includes `runId`, `stepId`, `operationId`, `executorId`, `executionId`, `attemptId`, `inputs`, `hyperparameters`, `derivedParameters`, `operationDirectory`, `workflowDirectory`, and `outputDirectory`.
 
-1. At admission, pin the resolved document and verify every exact executor version. In one transaction, save the run and queue the first operation.
-2. Prepare and validate the operation’s input data. Persist its dispatch claim before invoking the executor. There is at most one active operation per run.
-3. Accept an operation outcome only for its current attempt. Validate the result against the declared output schema. A failed operation or invalid output stops advancement.
-4. In one transaction, commit the validated result and queue the next operation or complete the run. A duplicate completion has no effect. A stale completion cannot advance the run.
+The worker returns a JSON worker result matching `schemas/v2/result.schema.json` with `type: "result"`:
 
-### Cordis adapter
+- On success, `status` is `"succeeded"` with `outputs`.
+- On stop or error, `status` is `"failed"`, `"interrupted"`, or `"cancelled"` with `error: {code, message}`.
 
-Use an awaited, typed Cordis request event. Each plugin owns its listener and catalog registration for its lifetime. Only the executor whose identity matches the request handles it. Treat a missing pinned executor as a dispatch failure. The host converts the outcome to a core completion event. The workflow list sets the order regardless of listener registration order. [Cordis event modes and listener lifecycle](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/framework/events.md)
+## Run and step execution flow
 
-Borrow fixed event routing, deduplication, and recovery practices from the Orchestrated preset in the spec2gds consumer checkout at `ai-assistant/profile/catalog/event-systems/spec-orchestrated.yaml`. Borrow pinned definitions and receipts from the fork’s Flow runtime. See `packages/workflow/event-system/README.md` and `packages/workflow/flow-runtime/README.md` in the dsh fork checkout.
+1. When a resolved workflow is admitted, the runner validates workflow inputs, creates a `queued` run, records `run.accepted`, and queues the `entry` step execution as `ready` (`step.ready`).
+2. The scheduler dispatches ready step executions up to its concurrency limit. Before invoking the worker, it validates inputs, hyperparameters, and derived parameters, verifies any generated Python programs, records `attemptId` and `executorDigest`, sets the step execution to `active`, sets the run to `running`, and records `step.dispatched`.
+3. When a worker returns a result for the current attempt, the runner ignores duplicate or stale completions. For `succeeded`, it validates `outputs` against the operation contract, records `step.succeeded`, and evaluates outgoing transitions.
+4. Transition routing handles conditional `when` / `otherwise` branches, `each` fan-out arrays, `join.required` with `joinKey`, and back edges while enforcing `hyperparameters.limits`.
+5. When no step executions remain `ready` or `active`, the runner settles the run as `succeeded`, `interrupted`, `cancelled`, or `failed` (for example, `INCOMPLETE_JOIN`), and records the terminal run event.
 
 ## Persistence and recovery
 
-Use SQLite for the pinned document, ordered events, pending requests, active attempt, and output values. Hold one exclusive runner lock per state directory. Store chat drafts separately so that the authoring profile can stay open during runs.
+Runners store run state in SQLite (`dsh` / Node) or local files (Python) inside `WORKFLOW_STATE`.
 
-| Condition | Expected behavior |
+| Condition | Behavior |
 |---|---|
-| Restart before a dispatch claim | The operator can resume the queued operation. |
-| Restart after a claim with no committed outcome | Mark the operation interrupted and show that its outcome is uncertain. |
-| Restart after a committed result | Resume from the next pending operation or report the terminal result. Preserve the committed output. |
-| Retry after an uncertain outcome | Require operator acknowledgement and an executor declared retry-safe. Reuse the stable operation key and allocate a new attempt ID. |
-| Interrupted executor is unsafe to retry | The operator can abandon the run and inspect the executor’s effects. |
-| Confirmed failure | End the run and expose the diagnostic. |
-| Timeout or cancellation after dispatch | Distinguish a confirmed stop from an uncertain outcome. |
+| Restart with `ready` step executions | `resume` continues dispatching ready step executions from saved run state. |
+| Restart with `active` step executions | Recovery marks active step executions `interrupted` (`OUTCOME_UNKNOWN`) and sets the run to `interrupted`. |
+| Retry after interruption | `retry RUN --execution ID --acknowledge` requires `retrySafe: true` on the operation, resets the step execution to `ready`, records `step.retry`, and starts a new attempt. |
+| Abandon interrupted run | `abandon RUN` sets an interrupted run to `abandoned` and records `run.abandoned`. |
+| Cancel run | `cancel RUN` stops active attempts, cancels `ready` step executions, and settles the run as `cancelled`. |
+| Duplicate or stale completion | The runner accepts a result only when the step execution is `active` and `attemptId` matches its latest attempt. |
 
-V1 performs no automatic retries. Report the workflow digest, run and operation IDs, executor version, attempt, elapsed time, and error code. An event that confirms delivery only shows that the executor received a request. Advancing the workflow requires a committed outcome.
+All runners pass the same conformance tests (`npm run test:conformance`) for ordering, fan-out, joins, back edges, duplicate completions, invalid outputs, limits, and crash recovery.
 
-## Later hosts
-
-A standalone Python host can implement the same interfaces with local executors. An HTTP host can carry the same request and completion envelopes to authenticated workers. Use the same conformance fixtures for ordering, duplicate delivery, invalid outputs, and restart recovery.
-
-See [Authoring and delivery](03-authoring-and-delivery.md) for the operator commands and integration checks.
+See [Authoring and delivery](03-authoring-and-delivery.md) for authoring and operator commands.

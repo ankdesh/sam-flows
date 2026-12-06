@@ -8,16 +8,16 @@ export const folder = key => key.split('/').slice(0, -1).join('/')
 export function operationsForWorkflow(catalog, application) {
   if (!catalog) return []
   if (!catalog.hierarchy) return catalog.operations ?? []
-  const global = catalog.hierarchy.global ?? []
+  const shared = catalog.hierarchy.shared ?? []
   const scoped = application ? (catalog.hierarchy.applications?.[application] ?? []) : []
-  return [...global, ...scoped]
+  return [...shared, ...scoped]
 }
 
-/** Return hierarchical catalog entries annotated with their scope ('global' or 'application'). */
+/** Return hierarchical catalog entries annotated with their scope ('shared' or 'application'). */
 export function hierarchicalCatalogEntries(catalog) {
-  if (!catalog) return { global: [], applications: {} }
+  if (!catalog) return { shared: [], applications: {} }
   if (catalog.hierarchy) return catalog.hierarchy
-  return { global: catalog.operations ?? [], applications: {} }
+  return { shared: catalog.operations ?? [], applications: {} }
 }
 export const labelKey = label => label.trim().toLowerCase()
 export const edgeId = (source, index) => source + ':' + index

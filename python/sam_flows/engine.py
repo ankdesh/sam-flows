@@ -20,20 +20,20 @@ def step_for(run, step_id):
     return next(step for step in run["workflow"]["workflow"] if step["id"] == step_id)
 
 
-def add_event(run, events, event_type, task=None, **fields):
+def add_event(run, events, event_type, execution=None, **fields):
     run["sequence"] += 1
     event = {
         "id": str(uuid4()), "runId": run["id"], "sequence": run["sequence"], "type": event_type,
         "timestamp": datetime.now(timezone.utc).isoformat(), **fields,
     }
-    if task is not None:
-        event.update(executionId=task["id"], stepId=task["stepId"],
-                     operationId=task["operationId"], parents=task["parents"])
-        if task["attempts"]:
-            event["attemptId"] = task["attempts"][-1]
+    if execution is not None:
+        event.update(executionId=execution["id"], stepId=execution["stepId"],
+                     operationId=execution["operationId"], parents=execution["parents"])
+        if execution["attempts"]:
+            event["attemptId"] = execution["attempts"][-1]
         for key in ("executorId", "executorDigest"):
-            if key in task:
-                event[key] = task[key]
+            if key in execution:
+                event[key] = execution[key]
     check(schema("event"), event, "event")
     events.append(event)
     return event
@@ -44,18 +44,18 @@ def enqueue(run, events, step, inputs, parents):
     total = limits.get("run", 10000)
     per_operation = limits.get("operations", {}).get(step["operation"], 1000)
     if (total != -1 and len(run["executions"]) >= total) or (
-        per_operation != -1 and sum(task["operationId"] == step["operation"]
-                                    for task in run["executions"]) >= per_operation
+        per_operation != -1 and sum(execution["operationId"] == step["operation"]
+                                    for execution in run["executions"]) >= per_operation
     ):
         raise WorkflowError("EXECUTION_LIMIT", f"Execution limit reached for {step['operation']}")
-    task = dict(id=str(uuid4()), stepId=step["id"], operationId=step["operation"], inputs=inputs,
+    execution = dict(id=str(uuid4()), stepId=step["id"], operationId=step["operation"], inputs=inputs,
                 parents=parents, attempts=[], status="ready")
-    run["executions"].append(task)
-    add_event(run, events, "step.ready", task)
+    run["executions"].append(execution)
+    add_event(run, events, "step.ready", execution)
 
 
-def route(run, events, task, output, parent):
-    transitions = step_for(run, task["stepId"]).get("transitions", [])
+def route(run, events, execution, output, parent):
+    transitions = step_for(run, execution["stepId"]).get("transitions", [])
     matched = [rule for rule in transitions if not rule.get("otherwise") and (
         "when" not in rule or encode(pointer(output, rule["when"]["pointer"])) == encode(rule["when"]["equals"])
     )]
@@ -65,7 +65,7 @@ def route(run, events, task, output, parent):
         if not isinstance(items, list):
             raise WorkflowError("FAN_OUT", "Fan-out requires an array.")
         for item in items:
-            data = dict(workflowInput=run["inputs"], input=task["inputs"], output=output, item=item)
+            data = dict(workflowInput=run["inputs"], input=execution["inputs"], output=output, item=item)
             inputs = bind(rule["inputs"], **data)
             if "join" not in target:
                 enqueue(run, events, target, inputs, [parent])
@@ -93,16 +93,16 @@ def fail_run(run, events, error):
 
 
 def settle(run, events):
-    if not active(run) or any(task["status"] == "active" for task in run["executions"]):
+    if not active(run) or any(execution["status"] == "active" for execution in run["executions"]):
         return
     if run.get("cancelRequested"):
-        for task in run["executions"]:
-            if task["status"] == "ready":
-                task["status"] = "cancelled"
+        for execution in run["executions"]:
+            if execution["status"] == "ready":
+                execution["status"] = "cancelled"
         run["status"] = "cancelled"
-    elif any(task["status"] == "ready" for task in run["executions"]):
+    elif any(execution["status"] == "ready" for execution in run["executions"]):
         return
-    elif any(task["status"] == "interrupted" for task in run["executions"]):
+    elif any(execution["status"] == "interrupted" for execution in run["executions"]):
         run["status"] = "interrupted"
     elif any(not group.get("fired") for group in run["joins"].values()):
         fail_run(run, events, {"code": "INCOMPLETE_JOIN", "message": "Required join inputs did not arrive."})
@@ -133,16 +133,16 @@ class Engine:
 
     def recover(self):
         def apply(run, events):
-            for task in run["executions"]:
-                if task["status"] == "active":
-                    task["status"] = "interrupted"
-                    add_event(run, events, "step.interrupted", task, error={
+            for execution in run["executions"]:
+                if execution["status"] == "active":
+                    execution["status"] = "interrupted"
+                    add_event(run, events, "step.interrupted", execution, error={
                         "code": "OUTCOME_UNKNOWN", "message": "Scheduler stopped with an active attempt.",
                     })
             settle(run, events)
 
         for run in self.store.runs():
-            if any(task["status"] == "active" for task in run["executions"]):
+            if any(execution["status"] == "active" for execution in run["executions"]):
                 self.store.change(run["id"], apply)
 
     def cancel(self, run_id):
@@ -164,35 +164,35 @@ class Engine:
 
     def retry(self, run_id, execution_id):
         def apply(run, events):
-            task = next((task for task in run["executions"] if task["id"] == execution_id), None)
-            if not task or task["status"] != "interrupted" or run["status"] not in ("interrupted", "queued", "running"):
+            execution = next((execution for execution in run["executions"] if execution["id"] == execution_id), None)
+            if not execution or execution["status"] != "interrupted" or run["status"] not in ("interrupted", "queued", "running"):
                 raise WorkflowError("RETRY_DECISION", "Select an interrupted step execution in an unfinished run.")
             operations, _ = read_catalog(run["workflow"].get("application"))
-            if not operations.get(task["operationId"], {}).get("retrySafe"):
+            if not operations.get(execution["operationId"], {}).get("retrySafe"):
                 raise WorkflowError("UNSAFE_RETRY", "Operation does not allow retry.")
             run["status"] = "queued"
-            task["status"] = "ready"
+            execution["status"] = "ready"
             for key in ("executorId", "executorDigest", "outputContract"):
-                task.pop(key, None)
-            add_event(run, events, "step.retry", task)
+                execution.pop(key, None)
+            add_event(run, events, "step.retry", execution)
         return self.store.change(run_id, apply)
 
     def complete(self, run_id, execution_id, attempt_id, result):
         def apply(run, events):
-            task = next((task for task in run["executions"] if task["id"] == execution_id), None)
-            if not task or task["status"] != "active" or task["attempts"][-1] != attempt_id:
+            execution = next((execution for execution in run["executions"] if execution["id"] == execution_id), None)
+            if not execution or execution["status"] != "active" or execution["attempts"][-1] != attempt_id:
                 return
             try:
                 check(schema("result"), result, "worker result")
-                task["status"] = result["status"]
+                execution["status"] = result["status"]
                 if result["status"] == "succeeded":
-                    check(task["outputContract"], result["outputs"], "operation outputs")
-                    task["outputs"] = result["outputs"]
-                    event = add_event(run, events, "step.succeeded", task, outputs=result["outputs"])
+                    check(execution["outputContract"], result["outputs"], "operation outputs")
+                    execution["outputs"] = result["outputs"]
+                    event = add_event(run, events, "step.succeeded", execution, outputs=result["outputs"])
                     if active(run) and not run.get("cancelRequested"):
                         size, joins = len(run["executions"]), deepcopy(run["joins"])
                         try:
-                            route(run, events, task, result["outputs"], event["id"])
+                            route(run, events, execution, result["outputs"], event["id"])
                         except Exception as error:
                             del run["executions"][size:]
                             run["joins"] = joins
@@ -200,36 +200,36 @@ class Engine:
                             run["sequence"] = event["sequence"]
                             fail_run(run, events, diagnostic(error))
                 else:
-                    add_event(run, events, f"step.{result['status']}", task, error=result["error"])
+                    add_event(run, events, f"step.{result['status']}", execution, error=result["error"])
                     if result["status"] == "failed" and not run.get("cancelRequested"):
                         fail_run(run, events, result["error"])
             except Exception as error:
-                task["status"] = "failed"
+                execution["status"] = "failed"
                 detail = diagnostic(error)
-                add_event(run, events, "step.failed", task, error=detail)
+                add_event(run, events, "step.failed", execution, error=detail)
                 fail_run(run, events, detail)
             settle(run, events)
         self.store.change(run_id, apply)
 
-    def launch(self, run, task):
+    def launch(self, run, execution):
         attempt_id = str(uuid4())
-        step = step_for(run, task["stepId"])
+        step = step_for(run, execution["stepId"])
         try:
             operations, executors = read_catalog(run["workflow"].get("application"))
-            operation = operations[task["operationId"]]
+            operation = operations[execution["operationId"]]
             executor = executors[operation["executor"]]
             hyperparameters = step.get("hyperparameters", {})
             derived = step.get("derivedParameters", {})
             check(operation["hyperparameters"], hyperparameters, "hyperparameters")
             check(operation["derivedParameters"], derived, "derived parameters")
-            check(operation["inputs"], task["inputs"], "inputs")
+            check(operation["inputs"], execution["inputs"], "inputs")
             verify_programs(derived, run["directory"])
-            output = self.store.directory / "artifacts" / run["id"] / task["id"] / attempt_id
+            output = self.store.directory / "artifacts" / run["id"] / execution["id"] / attempt_id
             output.mkdir(parents=True, exist_ok=True)
             pinned, code = snapshot(executor, output)
             request = dict(
                 type="execute", runId=run["id"], stepId=step["id"], operationId=operation["id"], executorId=executor["id"],
-                executionId=task["id"], attemptId=attempt_id, inputs=task["inputs"], hyperparameters=hyperparameters,
+                executionId=execution["id"], attemptId=attempt_id, inputs=execution["inputs"], hyperparameters=hyperparameters,
                 derivedParameters=derived, operationDirectory=operation["directory"],
                 workflowDirectory=run["directory"], outputDirectory=str(output),
             )
@@ -237,7 +237,7 @@ class Engine:
             def claim(current, events):
                 if not active(current) or current.get("cancelRequested"):
                     return
-                claimed = next(item for item in current["executions"] if item["id"] == task["id"])
+                claimed = next(item for item in current["executions"] if item["id"] == execution["id"])
                 claimed.update(status="active", executorId=executor["id"], executorDigest=code,
                                outputContract=operation["outputs"])
                 claimed["attempts"].append(attempt_id)
@@ -246,7 +246,7 @@ class Engine:
 
             updated = self.store.change(run["id"], claim)
             if any(attempt_id in item["attempts"] for item in updated["executions"]):
-                self.running[task["id"]] = (
+                self.running[execution["id"]] = (
                     run["id"], attempt_id, asyncio.create_task(dispatch(pinned, request, operation["timeoutMs"])),
                 )
         except Exception as error:
@@ -278,11 +278,11 @@ class Engine:
                         continue
                     if not active(run):
                         continue
-                    for task in run["executions"]:
+                    for execution in run["executions"]:
                         if len(self.running) >= self.concurrency:
                             break
-                        if task["status"] == "ready":
-                            self.launch(run, task)
+                        if execution["status"] == "ready":
+                            self.launch(run, execution)
                 if until and not active(self.store.get(until)) and not any(
                     run_id == until for run_id, _, _ in self.running.values()
                 ):

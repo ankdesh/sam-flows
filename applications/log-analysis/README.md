@@ -1,17 +1,17 @@
 # Log analysis
 
-Use the [log analysis setup](../../README.md#run-the-log-analysis-application) to install the Python packages and build the Node runner. Each workflow accepts an input JSON file. Use an absolute log path in that file when you save resolved YAML outside the application.
+Use the [log analysis setup](../../README.md#run-the-log-analysis-application) to install Python packages and build the Node runner. Each workflow in this application accepts a JSON file of workflow inputs. Use an absolute log path in that JSON file when you save a resolved workflow outside the application folder.
 
 ## Prepare and replay an extraction
 
-1. Run `detect-log-format/resolved.yaml` with the dsh `workflow-runner-ai` profile. Copy the infer step output into a JSON file under the key `parse`. You can also supply your own settings. For the checked-in fixture, use `{"parse":{"log_format":"<Level>: <Content>","depth":4,"st":0.4}}`.
-2. Resolve `log-extraction-context/template.yaml` with `--values SETTINGS.json`. Run the resolved YAML with the input log and a `query` string. Save the describe step output in `CONTEXT.json` and add a `query` string. Add `fields` as a list of expected field names if you need specific JSON keys.
-3. Use `workflow-runner-ai resolve` on `extract-log-values/template.yaml`. Pass `--values SETTINGS.json --context CONTEXT.json --output RESOLVED.yaml`. The resolver verifies the Python program before it saves the resolved workflow.
-4. Run the resolved YAML with the Node or Python runner and the original input JSON. Keep its `.workflow-programs` directory with the YAML. Read the result from the extract step’s `resultFile`.
+1. Run `detect-log-format/resolved.yaml` with the `dsh` `workflow-runner-ai` profile. Copy the `infer` step execution output into `SETTINGS.json` under the key `parse`. You can also supply your own hyperparameters. For the checked-in fixture, use `{"parse":{"log_format":"<Level>: <Content>","depth":4,"st":0.4}}`.
+2. Resolve `log-extraction-context/template.yaml` with `--values SETTINGS.json`. Run the resolved workflow with the input log and a `query` string. Save the `describe` step execution output in `CONTEXT.json` and add a `query` string. Add `fields` as a list of expected JSON keys if you need specific output keys.
+3. Run `workflow-runner-ai resolve` on `extract-log-values/template.yaml`. Pass `--values SETTINGS.json --context CONTEXT.json --output RESOLVED.yaml`. The program verifier checks the generated Python program before resolution saves the resolved workflow.
+4. Run the resolved workflow with the Node or Python runner and the original workflow inputs JSON. Keep its `.workflow-programs` directory with the YAML file. Read the answer from `resultFile` in the `extract` step execution output.
 
-The program can inspect `df` and use approved analysis functions from `pandas`, `re`, and `ast`. The verifier reports the name of an unapproved module. Get approval before adding it to the list in the executor verifier.
+The generated Python program can inspect `df` and use approved functions from `pandas`, `re`, and `ast`. The program verifier reports the name of any unapproved module. Approve a module before you add it to the allowlist in the executor verifier.
 
-For live OpenAI runs, use a verified dsh installation and configure its OpenAI route. Add this entry to the AI runner profile’s `cordis.patch.yml`. Set the credential in the host environment.
+For live OpenAI runs, use a verified `dsh` installation and configure its OpenAI route. Add this entry to the `workflow-runner-ai` profile's `cordis.patch.yml`. Set `OPENAI_API_KEY` in the host environment.
 
 ```yaml
 - id: llm-pi-ai
@@ -25,7 +25,7 @@ Set `WORKFLOW_MODEL_PROVIDER=openai` and `WORKFLOW_MODEL_NAME=gpt-4o-mini`.
 
 ## Compare with the source tool
 
-Run these commands from the checkout root. The dataset evaluator reads four local logs and scores 19 parsing and extraction cases. The fixed responses contain programs that read the logs. The adapter passes expected field names to the model, and the evaluator keeps the expected values.
+Run these commands from the checkout root. The benchmark reads four local logs and scores 19 parsing and extraction cases. The fixed responses contain prebuilt programs that read the logs. The adapter passes expected field names to the model, and the evaluator checks the expected values.
 
 ```sh
 python3 applications/log-analysis/benchmark.py \
@@ -36,4 +36,4 @@ python3 applications/log-analysis/benchmark.py \
   --live --output /tmp/log-live.json
 ```
 
-The source checkout needs its Mojo environment in `.venv`. Set `--model-command` if the dsh installation is in a separate directory. The reports include per-case answers, scores, errors, durations, and both hosts’ replay comparison.
+The source checkout needs its Mojo environment in `.venv`. Pass `--model-command` if the `dsh` installation lives in a separate directory. The output report records per-case answers, scores, errors, durations, and replay comparisons for both hosts.

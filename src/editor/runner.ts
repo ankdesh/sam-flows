@@ -33,7 +33,7 @@ export class EditorRunner {
       })
       this.controller.signal.addEventListener('abort', () => scheduler.kill('SIGTERM'), { once: true })
       scheduler.once('error', error => { this.status = error.message })
-      scheduler.once('exit', code => { this.status = 'The DSH scheduler stopped with status ' + code + '.' })
+      scheduler.once('exit', code => { this.status = 'The dsh scheduler stopped with status ' + code + '.' })
     } else {
       // The CLI scheduler owns the same SQLite state and its scheduler lock.
       // Use a child process so the editor can select its state independently.
@@ -61,7 +61,7 @@ export class EditorRunner {
       recipe && typeof recipe === 'object' && ('generatePython' in recipe || 'generateText' in recipe)))
     if (!generated) await resolveWorkflowV2(source, output, supplied, context, this.drafts.catalog)
     else {
-      if (!this.product) problem('MODEL_REQUIRED', 'Configure WORKFLOW_EDITOR_DSH_PRODUCT and the DSH model provider.')
+      if (!this.product) problem('MODEL_REQUIRED', 'Configure WORKFLOW_EDITOR_DSH_PRODUCT and the dsh model provider.')
       const temporary = mkdtempSync(join(tmpdir(), 'sam-flows-resolve-'))
       try {
         const input = join(temporary, 'template.yaml')

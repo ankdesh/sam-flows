@@ -1,43 +1,41 @@
 # Authoring and delivery
 
-Build two dsh profiles for v1. Use `workflow-author` for interactive drafting in the built-in Web chat. Use `workflow-runner` for operator commands and executor dispatch. The [architecture and YAML](01-architecture-and-yaml.md) and [execution contract](02-events-and-execution.md) apply to both profiles.
+`sam-flows` supports two authoring paths: interactive `dsh` Web chat (`workflow-author`) and the standalone workflow editor. Both paths produce valid v2 workflow YAML that runs on the `dsh` runner (`workflow-runner`, `workflow-runner-ai`) or the standalone Python runner. See [Architecture and YAML](01-architecture-and-yaml.md) and [Events and execution](02-events-and-execution.md).
 
-## Profile setup
+## dsh profile setup
 
-- Use a product manifest and startup-owned Cordis patches. Build the first candidate from the `ankdesh-dsh-sync` checkout at commit `ddab9f2589912c0e309a38a3cdd56a9ec6a49bea`.
-- Verify the selected package archives and lockfile in a clean Linux x64 glibc consumer install with Node 24.9 or newer. Verify that both profiles start from the installed packages before adopting the candidate. See `examples/flow-package-smoke/README.md` in the fork checkout. [Harness architecture and profiles](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/architecture.md)
+- Install dependencies from the release pin in `harness.lock.json`, or build a local `dsh` consumer installation from `ankdesh-dsh-sync` (`scripts/pack-fork.mjs` and `scripts/verify-archives.mjs`).
+- Verify `workflow-author`, `workflow-runner`, and `workflow-runner-ai` start cleanly before use.
+- Set `WORKFLOW_MODEL_PROVIDER`, `WORKFLOW_MODEL_NAME`, and provider credentials when a resolver or executor uses a model.
 
-## Chat to accepted artifact
+## Chat authoring to acceptance receipt
 
-1. Bind the conversation to one workspace. Give the assistant typed tools to list and inspect executors, validate YAML, stage workflow and executor drafts, and read draft status. [Harness tool registry](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/tools/README.md)
-2. Stage a candidate and return a draft ID, digest, and diagnostics. A workflow draft contains YAML. An executor draft contains its manifest, implementation, and fixture tests. Use diagnostics to revise the draft.
-3. The operator accepts the exact draft by ID, expected digest, and workspace revision. A workflow acceptance saves the validated YAML and returns its identity. An executor acceptance saves reviewed source for build and test.
-4. Build and test the accepted executor. Activate the verified package through the runner profile on restart. Confirm registration at the exact executor ID and version before scheduling any operation that uses it.
+1. Start `node scripts/launch.mjs workflow-author --host 127.0.0.1 --no-open`. The profile binds the conversation to a workspace.
+2. The Assistant uses typed tools to list operations and executors, validate YAML, stage workflow, operation, or executor drafts (`workflow_stage`, `workflow_stage_operation`, `workflow_stage_executor`), and read draft status.
+3. Each staged draft returns a draft ID, content digest, workspace revision, and diagnostics. Revise the draft until diagnostics are clear.
+4. Accept the exact staged draft with `workflow-runner accept-draft DRAFT_ID --digest DIGEST --revision REVISION`. The command verifies the workspace revision and writes an acceptance receipt with the saved file path.
 
-### Operator commands
+## Workflow editor authoring
+
+The standalone workflow editor provides a visual graph canvas, hierarchical catalog browser (**Shared** and **Applications**), **Workflow configuration** editor, **Resolve & run** tab, and **Assistant review** tab.
+
+- Edits update a working draft and increment its `version` token.
+- Selecting **Save** writes the workflow YAML and optional `layout` mapping to the workflow file.
+- An Assistant calls `/api/workflow-editor/v1/assistant/...` with a workflow-scoped bearer token to inspect context, preview edits, and stage proposals against a semantic revision (`baseRevision`).
+- The operator reviews diffs in **Assistant review** and selects **Accept into draft** or **Dismiss**.
+
+See the [workflow editor guide](workflow-editor.md) for setup and API details.
+
+## Runner commands
 
 | Command | Purpose |
 |---|---|
-| `validate` | Check a YAML document against its kind and the available executor contracts. |
-| `resolve` | Bind template hyperparameters, call selected resolvers, and save resolved YAML. |
-| `run` | Admit a resolved YAML document and dispatch its operations in order. |
-| `status`, `events` | Inspect run state, operation attempts, and committed outcomes. |
-| `resume`, `retry` | Continue queued work or acknowledge a retry when the active executor supports it. |
-| `cancel`, `abandon` | Request a stop or close an interrupted run that needs a decision. |
-| `accept-draft` | Save the exact reviewed workflow or executor draft for the bound workspace. |
-
-## Build sequence and acceptance
-
-| Work package | Deliverable and acceptance check |
-|---|---|
-| 1. Contracts and fixtures | Publish schemas, a `saf-wfs`-inspired template and resolved pair, and expected diagnostics. Verify that both documents use `info` and `workflow`. Test mixed forms, missing hyperparameters, unknown executor versions, invalid and forward links, and legacy YAML diagnostics. Round-trip the resolved document and verify its digest. |
-| 2. Portable core | Run the reference workflow with an in-memory event adapter and fake executors. Verify that reordering independent operations changes execution order. Prove that resolution calls only resolvers, each executor sees literal hyperparameters, and the second operation in the example waits for the first committed output. Verify that malformed output stops advancement. |
-| 3. Durable Cordis runner | Add the local run store, Cordis adapter, two sample plugins, and operator commands. Stop the process before dispatch claim, after claim, and after result commit. Verify that recovery distinguishes the three cases and preserves committed results. Test duplicate and stale events, timeouts, cancellation, and a missing pinned executor. |
-| 4. Chat authoring | With a scripted model, draft and revise a workflow and an executor. Accept the drafts by digest. Build and test the approved executor, activate it, then run the saved workflow. Verify rejection of stale drafts and drafts from another workspace. |
-| 5. Release | Install the pinned package set in a clean consumer directory. Run the synthetic log example without model credentials. Use a scripted provider to test an AI resolver and an AI executor independently. Run a live-provider smoke test when credentials are available. Document normal use, expected output, and recovery. |
-
-V1 is ready when a user can draft and accept a workflow in dsh chat, resolve it to inspectable YAML, run it through two Cordis executor plugins, and recover an interruption without repeating a committed operation.
-
-## Later workflow editor
-
-Add a dsh Web client module with an ordered operation list, schema-based hyperparameter fields, and data links to earlier outputs. Reuse the authoring service for the catalog, validation, and draft actions. Show which values resolve before execution and which input data arrives during a run. [Harness browser client modules](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/client/modules/README.md)
+| `catalog` | List shared operations and executors, or pass `--application <app>` for the combined catalog. |
+| `validate` | Check a workflow file against its kind (`template` or `resolved`) and the catalog. |
+| `resolve` | Apply `--values` and `--context`, call resolvers, verify generated programs, and write a resolved workflow. |
+| `run` | Admit a resolved workflow and run it to completion, or pass `--queue` when a scheduler is active. |
+| `serve` | Start the runner in scheduler mode for one `WORKFLOW_STATE` directory. |
+| `status`, `events` | Inspect run state, step executions, attempts, and run events. |
+| `resume`, `retry` | Continue queued runs or start a new attempt for a `retrySafe` interrupted step execution. |
+| `cancel`, `abandon` | Request run cancellation or close an interrupted run. |
+| `accept-draft` | Save a reviewed staged draft in the bound workspace and record an acceptance receipt. |

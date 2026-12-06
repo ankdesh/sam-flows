@@ -204,12 +204,12 @@ export class Drafts {
 
   catalogHierarchy() {
     const { operations, executors, applications } = this.catalog.readHierarchy()
-    const global = this.strip(operations.values()) as Contract[]
+    const shared = this.strip(operations.values()) as Contract[]
     return {
-      operations: global,
+      operations: shared,
       executors: this.strip(executors.values()),
       hierarchy: {
-        global,
+        shared,
         applications: Object.fromEntries(
           [...applications.entries()].map(([id, scoped]) => [id, this.strip(scoped.values()) as Contract[]]),
         ),

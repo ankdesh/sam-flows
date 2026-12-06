@@ -26,7 +26,7 @@ function Overrides({ saved, catalog, values, setValues, errors }) {
   })
   const overrides = Object.hasOwn(values, selected) ? values[selected] : {}
   return <section className="inset stack">
-    <label className="field"><span>Override parameters for step</span>
+    <label className="field"><span>Override hyperparameters for step</span>
       <select value={selected} onChange={event => select(event.target.value)}>
         <option value="">Choose a step</option>
         {eligible.map(({ step }) => <option key={step.id} value={step.id}>{names.get(step.id)}</option>)}
@@ -147,7 +147,7 @@ export function RunPanel({ saved, catalog, available, action, errors, install, o
       </button></div>
     </section>
     <section className="form-section stack">
-      <header><p className="kicker">Run progress</p><h2>Execution</h2></header>
+      <header><p className="kicker">Run progress</p><h2>Step executions</h2></header>
       {current ? <>
         <div className="spread"><span className="badge" aria-live="polite">{current.status}</span>
           {!terminal(current.status) && <button onClick={() => api.cancel(id).catch(error => setFailure(error.message))}>Cancel run</button>}</div>
@@ -281,7 +281,7 @@ export function ProposalPanel({ draft, refresh, accept, grant, onProposalUpdate 
           <Difference before={displayStep(change.before, before)} after={displayStep(change.after, after)} />
         </details>)}
         {preview && JSON.stringify(preview.settings.before) !== JSON.stringify(preview.settings.after) &&
-          <details className="panel-group" open><summary>Workflow settings</summary>
+          <details className="panel-group" open><summary>Workflow configuration</summary>
             <Difference before={displaySettings(preview.settings.before, before)} after={displaySettings(preview.settings.after, after)} />
           </details>}
         {preview?.diagnostics.map(item => <p key={item.target + item.message} className="error">

@@ -142,7 +142,7 @@ if (import.meta.main) {
   const server = createEditorServer()
   server.listen(Number(process.env.WORKFLOW_EDITOR_PORT ?? 5174), '127.0.0.1', () => {
     const address = server.address()
-    if (address && typeof address === 'object') console.log('Sam-flows editor at http://127.0.0.1:' + address.port)
+    if (address && typeof address === 'object') console.log('sam-flows editor at http://127.0.0.1:' + address.port)
   })
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => server.close())
 }

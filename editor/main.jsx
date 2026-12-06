@@ -378,7 +378,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
       operation.id.toLowerCase().includes(pickerQuery) ||
       humanize(operation.id).toLowerCase().includes(pickerQuery) ||
       operation.executor.toLowerCase().includes(pickerQuery)
-    const groups = [{ label: 'Global catalog', application: undefined, operations: (hierarchy.global ?? []).filter(matchesQuery) }]
+    const groups = [{ label: 'Shared catalog', application: undefined, operations: (hierarchy.shared ?? []).filter(matchesQuery) }]
     const appScope = workflowApp ? [workflowApp] : applicationIds
     for (const appId of appScope) {
       const ops = (hierarchy.applications?.[appId] ?? []).filter(matchesQuery)
@@ -397,7 +397,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     <header className="mast">
       <div className="identity">
         <span className="brand" aria-hidden="true">◇</span>
-        <div><strong>Sam-flows</strong><span className="app-subtitle">Workflow editor</span></div>
+        <div><strong>sam-flows</strong><span className="app-subtitle">Workflow editor</span></div>
       </div>
       <nav className="menubar" aria-label="Editor menu">
         <ActionMenu label="File" items={[
@@ -409,7 +409,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
         <ActionMenu label="Edit" items={[
           { label: 'Undo', disabled: !history.current.past.length, run: () => undo() },
           { label: 'Redo', disabled: !history.current.future.length, run: () => undo(true) },
-          { label: 'Workflow settings', disabled: !draft, run: () => { select({ kind: 'workflow' }); openPanel('workflow') } },
+          { label: 'Workflow configuration', disabled: !draft, run: () => { select({ kind: 'workflow' }); openPanel('workflow') } },
           { label: 'Preferences…', run: () => setDialog({ kind: 'preferences' }) },
         ]} />
         <ActionMenu label="View" items={[
@@ -521,7 +521,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
           />
         </ReactFlowProvider>
         <div className="canvas-footer">
-          <button onClick={() => { select({ kind: 'workflow' }); openPanel('workflow') }}>Workflow settings</button>
+          <button onClick={() => { select({ kind: 'workflow' }); openPanel('workflow') }}>Workflow configuration</button>
           {diagnostics.length > 0 && <details className="diagnostics"><summary>{diagnostics.length} to review</summary>
             {diagnostics.map((issue, index) => <button key={index} onClick={() => focusTarget(issue.target.includes(':') ? edgeKey(issue.target) :
               issue.target === 'workflow' ? { kind: 'workflow' } : stepKey(issue.target))}>
@@ -597,7 +597,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
         {pickerGroups.map(group => <div key={group.label} className="stack">
           <small className="kicker">{group.label}</small>
           <div className="operation-list">
-            {group.operations.map(operation => <button key={(group.application ?? 'global') + ':' + operation.id}
+            {group.operations.map(operation => <button key={(group.application ?? 'shared') + ':' + operation.id}
               onClick={() => add(operation.id, dialog.position, dialog.source, group.application)}>
               <span>{humanize(operation.id)}</span><code>{operation.executor}</code>
             </button>)}

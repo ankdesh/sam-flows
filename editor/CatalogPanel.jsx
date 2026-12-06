@@ -3,13 +3,13 @@ import { hierarchicalCatalogEntries, humanize } from './graph-model.js'
 
 const SCOPE_ALL = 'all'
 const SCOPE_COMPATIBLE = 'compatible'
-const SCOPE_GLOBAL = 'global'
+const SCOPE_SHARED = 'shared'
 const RUNTIME_ALL = 'all'
 
 const runtimeLabels = { node: 'Node.js', python: 'Python', native: 'Native' }
 const keyFor = (scope, id) => `${scope}:${id}`
 
-/** Hierarchical Global + Application operation catalog browser for the right panel. */
+/** Hierarchical Shared + Application operation catalog browser for the right panel. */
 export function CatalogPanel({ catalog, workflow, onAdd }) {
   const [search, setSearch] = useState('')
   const [scopeFilter, setScopeFilter] = useState(SCOPE_ALL)
@@ -36,10 +36,10 @@ export function CatalogPanel({ catalog, workflow, onAdd }) {
     return true
   }
 
-  const showGlobal = scopeFilter === SCOPE_ALL || scopeFilter === SCOPE_COMPATIBLE || scopeFilter === SCOPE_GLOBAL
-  const globalOps = useMemo(
-    () => (showGlobal ? (hierarchy.global ?? []).filter(op => matches(op, 'global')) : []),
-    [hierarchy, showGlobal, query, runtimeFilter, executorById],
+  const showShared = scopeFilter === SCOPE_ALL || scopeFilter === SCOPE_COMPATIBLE || scopeFilter === SCOPE_SHARED
+  const sharedOps = useMemo(
+    () => (showShared ? (hierarchy.shared ?? []).filter(op => matches(op, 'shared')) : []),
+    [hierarchy, showShared, query, runtimeFilter, executorById],
   )
 
   const appGroups = useMemo(() => appIds.flatMap(appId => {
@@ -52,11 +52,11 @@ export function CatalogPanel({ catalog, workflow, onAdd }) {
   }), [appIds, hierarchy, scopeFilter, workflowApp, query, runtimeFilter, executorById])
 
   const allVisible = useMemo(() => [
-    ...globalOps.map(op => ({ key: keyFor('global', op.id), scope: 'global', application: null, operation: op })),
+    ...sharedOps.map(op => ({ key: keyFor('shared', op.id), scope: 'shared', application: null, operation: op })),
     ...appGroups.flatMap(group => group.ops.map(op => ({
       key: keyFor(group.appId, op.id), scope: 'application', application: group.appId, operation: op,
     }))),
-  ], [globalOps, appGroups])
+  ], [sharedOps, appGroups])
 
   const inspected = allVisible.find(entry => entry.key === selectedKey) ?? allVisible[0] ?? null
   const incompatibleApp = inspected?.application && workflowApp && inspected.application !== workflowApp
@@ -82,7 +82,7 @@ export function CatalogPanel({ catalog, workflow, onAdd }) {
         <select value={scopeFilter} onChange={event => setScopeFilter(event.target.value)}>
           <option value={SCOPE_ALL}>All scopes</option>
           <option value={SCOPE_COMPATIBLE}>Compatible with workflow</option>
-          <option value={SCOPE_GLOBAL}>Global (shared)</option>
+          <option value={SCOPE_SHARED}>Shared catalog</option>
           {appIds.map(appId => <option key={appId} value={appId}>App: {appId}</option>)}
         </select>
       </label>
@@ -98,14 +98,14 @@ export function CatalogPanel({ catalog, workflow, onAdd }) {
     </div>
 
     <div className="catalog-tree" role="region" aria-label="Catalog hierarchy">
-      {showGlobal && <details className="catalog-group" open>
+      {showShared && <details className="catalog-group" open>
         <summary>
-          <span>Global (operations/)</span>
-          <span className="badge">{globalOps.length}</span>
+          <span>Shared (operations/)</span>
+          <span className="badge">{sharedOps.length}</span>
         </summary>
-        {globalOps.length ? <div className="operation-list">
-          {globalOps.map(operation => {
-            const itemKey = keyFor('global', operation.id)
+        {sharedOps.length ? <div className="operation-list">
+          {sharedOps.map(operation => {
+            const itemKey = keyFor('shared', operation.id)
             return <button
               key={itemKey}
               type="button"
@@ -116,7 +116,7 @@ export function CatalogPanel({ catalog, workflow, onAdd }) {
               <code>{operation.id}</code>
             </button>
           })}
-        </div> : <p className="muted">No matching global operations.</p>}
+        </div> : <p className="muted">No matching shared operations.</p>}
       </details>}
 
       {appGroups.length > 0 && <details className="catalog-group" open>
@@ -152,7 +152,7 @@ export function CatalogPanel({ catalog, workflow, onAdd }) {
     {inspected && <section className="catalog-detail stack" aria-label="Selected operation">
       <header>
         <p className="kicker">
-          {inspected.application ? `Application · ${inspected.application}` : 'Global catalog'} · {runtimeLabels[executorById.get(inspected.operation.executor)?.runtime] ?? inspected.operation.executor}
+          {inspected.application ? `Application · ${inspected.application}` : 'Shared catalog'} · {runtimeLabels[executorById.get(inspected.operation.executor)?.runtime] ?? inspected.operation.executor}
         </p>
         <h3>{humanize(inspected.operation.id)}</h3>
         <code>{inspected.operation.id} → {inspected.operation.executor}</code>

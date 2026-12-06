@@ -1,4 +1,4 @@
-"""Command line for the standalone Python orchestrator."""
+"""Command line for the standalone Python runner."""
 import argparse
 import asyncio
 from contextlib import contextmanager

@@ -30,17 +30,17 @@ export interface Store {
   change(id: string, fn: (run: Run, events: Event[]) => void): Run
 }
 const active = (run: Run) => run.status === 'queued' || run.status === 'running'
-const stepFor = (run: Run, task: Execution) => run.workflow.workflow.find(step => step.id === task.stepId)!
+const stepFor = (run: Run, execution: Execution) => run.workflow.workflow.find(step => step.id === execution.stepId)!
 
-function addEvent(run: Run, events: Event[], type: string, task?: Execution, extra: Values = {}): Event {
+function addEvent(run: Run, events: Event[], type: string, execution?: Execution, extra: Values = {}): Event {
   const event: Event = {
     id: randomUUID(), runId: run.id, sequence: ++run.sequence, timestamp: new Date().toISOString(), type, ...extra,
   }
-  if (task) {
-    Object.assign(event, { executionId: task.id, stepId: task.stepId, operationId: task.operationId, parents: task.parents })
-    if (task.attempts.length) event.attemptId = task.attempts.at(-1)!
-    if (task.executorId) event.executorId = task.executorId
-    if (task.executorDigest) event.executorDigest = task.executorDigest
+  if (execution) {
+    Object.assign(event, { executionId: execution.id, stepId: execution.stepId, operationId: execution.operationId, parents: execution.parents })
+    if (execution.attempts.length) event.attemptId = execution.attempts.at(-1)!
+    if (execution.executorId) event.executorId = execution.executorId
+    if (execution.executorDigest) event.executorDigest = execution.executorDigest
   }
   check(schema('event'), event, 'event')
   events.push(event)
@@ -52,19 +52,19 @@ function enqueue(run: Run, events: Event[], step: Step, inputs: Values, parents:
   const all = limits?.run ?? 10000
   const perOperation = Object.hasOwn(limits?.operations ?? {}, step.operation) ? limits!.operations![step.operation] : 1000
   if ((all !== -1 && run.executions.length >= all) ||
-      (perOperation !== -1 && run.executions.filter(task => task.operationId === step.operation).length >= perOperation)) {
+      (perOperation !== -1 && run.executions.filter(execution => execution.operationId === step.operation).length >= perOperation)) {
     problem('EXECUTION_LIMIT', 'Execution limit reached for ' + step.operation)
   }
-  const task: Execution = {
+  const execution: Execution = {
     id: randomUUID(), stepId: step.id, operationId: step.operation, inputs, parents,
     attempts: [], status: 'ready',
   }
-  run.executions.push(task)
-  addEvent(run, events, 'step.ready', task)
+  run.executions.push(execution)
+  addEvent(run, events, 'step.ready', execution)
 }
 
-function route(run: Run, events: Event[], task: Execution, output: Values, parent: string): void {
-  const transitions = stepFor(run, task).transitions ?? []
+function route(run: Run, events: Event[], execution: Execution, output: Values, parent: string): void {
+  const transitions = stepFor(run, execution).transitions ?? []
   const matched = transitions.filter(rule => !rule.otherwise && (!rule.when ||
     canonical(readPointer(output, rule.when.pointer)) === canonical(rule.when.equals)))
   for (const rule of matched.length ? matched : transitions.filter(rule => rule.otherwise)) {
@@ -72,7 +72,7 @@ function route(run: Run, events: Event[], task: Execution, output: Values, paren
     const items = rule.each === undefined ? [undefined] : readPointer(output, rule.each)
     if (!Array.isArray(items)) problem('FAN_OUT', 'Fan-out requires an array.')
     for (const item of items) {
-      const data = { workflowInput: run.inputs, input: task.inputs, output, item }
+      const data = { workflowInput: run.inputs, input: execution.inputs, output, item }
       const input = bindings(rule.inputs, data)
       if (!target.join) { enqueue(run, events, target, input, [parent]); continue }
       const key = bindings({ key: rule.joinKey! }, data).key
@@ -99,12 +99,12 @@ function failRun(run: Run, events: Event[], error: Diagnostic): void {
 }
 
 function settle(run: Run, events: Event[]): void {
-  if (!active(run) || run.executions.some(task => task.status === 'active')) return
+  if (!active(run) || run.executions.some(execution => execution.status === 'active')) return
   if (run.cancelRequested) {
-    for (const task of run.executions) if (task.status === 'ready') task.status = 'cancelled'
+    for (const execution of run.executions) if (execution.status === 'ready') execution.status = 'cancelled'
     run.status = 'cancelled'
-  } else if (run.executions.some(task => task.status === 'ready')) return
-  else if (run.executions.some(task => task.status === 'interrupted')) run.status = 'interrupted'
+  } else if (run.executions.some(execution => execution.status === 'ready')) return
+  else if (run.executions.some(execution => execution.status === 'interrupted')) run.status = 'interrupted'
   else if (Object.values(run.joins).some(join => !join.fired)) {
     failRun(run, events, { code: 'INCOMPLETE_JOIN', message: 'Required join inputs did not arrive.' })
     return
@@ -134,11 +134,11 @@ export class Engine {
 
   recover(): void {
     for (const stored of this.store.list()) {
-      if (!stored.executions.some(task => task.status === 'active')) continue
+      if (!stored.executions.some(execution => execution.status === 'active')) continue
       this.store.change(stored.id, (run, events) => {
-        for (const task of run.executions.filter(item => item.status === 'active')) {
-          task.status = 'interrupted'
-          addEvent(run, events, 'step.interrupted', task, {
+        for (const execution of run.executions.filter(item => item.status === 'active')) {
+          execution.status = 'interrupted'
+          addEvent(run, events, 'step.interrupted', execution, {
             error: { code: 'OUTCOME_UNKNOWN', message: 'Scheduler stopped with an active attempt.' },
           })
         }
@@ -149,17 +149,17 @@ export class Engine {
 
   retry(id: string, executionId: string): Run {
     return this.store.change(id, (run, events) => {
-      const task = run.executions.find(item => item.id === executionId)
-      if (!task || task.status !== 'interrupted' || !['interrupted', 'queued', 'running'].includes(run.status)) {
+      const execution = run.executions.find(item => item.id === executionId)
+      if (!execution || execution.status !== 'interrupted' || !['interrupted', 'queued', 'running'].includes(run.status)) {
         problem('RETRY_DECISION', 'Select an interrupted step execution in an unfinished run.')
       }
-      if (!this.catalog.read(run.workflow.application).operations.get(task.operationId)?.retrySafe) problem('UNSAFE_RETRY', 'Operation does not allow retry.')
+      if (!this.catalog.read(run.workflow.application).operations.get(execution.operationId)?.retrySafe) problem('UNSAFE_RETRY', 'Operation does not allow retry.')
       run.status = 'queued'
-      task.status = 'ready'
-      delete task.executorId
-      delete task.executorDigest
-      delete task.outputContract
-      addEvent(run, events, 'step.retry', task)
+      execution.status = 'ready'
+      delete execution.executorId
+      delete execution.executorDigest
+      delete execution.outputContract
+      addEvent(run, events, 'step.retry', execution)
     })
   }
 
@@ -182,19 +182,19 @@ export class Engine {
 
   complete(id: string, executionId: string, attemptId: string, result: Result): void {
     this.store.change(id, (run, events) => {
-      const task = run.executions.find(item => item.id === executionId)
-      if (!task || task.status !== 'active' || task.attempts.at(-1) !== attemptId) return
+      const execution = run.executions.find(item => item.id === executionId)
+      if (!execution || execution.status !== 'active' || execution.attempts.at(-1) !== attemptId) return
       try {
         check(schema('result'), result, 'worker result')
         if (result.status === 'succeeded') {
-          check(task.outputContract!, result.outputs, 'operation outputs')
-          task.outputs = result.outputs
-          task.status = 'succeeded'
-          const event = addEvent(run, events, 'step.succeeded', task, { outputs: result.outputs })
+          check(execution.outputContract!, result.outputs, 'operation outputs')
+          execution.outputs = result.outputs
+          execution.status = 'succeeded'
+          const event = addEvent(run, events, 'step.succeeded', execution, { outputs: result.outputs })
           if (active(run) && !run.cancelRequested) {
             const size = run.executions.length
             const joins = structuredClone(run.joins)
-            try { route(run, events, task, result.outputs, event.id) }
+            try { route(run, events, execution, result.outputs, event.id) }
             catch (error) {
               run.executions.length = size
               run.joins = joins
@@ -204,14 +204,14 @@ export class Engine {
             }
           }
         } else {
-          task.status = result.status
-          addEvent(run, events, 'step.' + result.status, task, { error: result.error })
+          execution.status = result.status
+          addEvent(run, events, 'step.' + result.status, execution, { error: result.error })
           if (result.status === 'failed' && !run.cancelRequested) failRun(run, events, result.error)
         }
       } catch (error) {
-        task.status = 'failed'
+        execution.status = 'failed'
         const detail = diagnostic(error, 'RESULT')
-        addEvent(run, events, 'step.failed', task, { error: detail })
+        addEvent(run, events, 'step.failed', execution, { error: detail })
         failRun(run, events, detail)
       }
       settle(run, events)
@@ -220,26 +220,26 @@ export class Engine {
 
   private launch(id: string, executionId: string): void {
     const run = this.store.get(id)
-    const task = run.executions.find(item => item.id === executionId)!
-    const step = stepFor(run, task)
+    const execution = run.executions.find(item => item.id === executionId)!
+    const step = stepFor(run, execution)
     const attemptId = randomUUID()
     try {
       const { operations, executors } = this.catalog.read(run.workflow.application)
-      const operation = operations.get(task.operationId)
-      if (!operation) problem('UNKNOWN_OPERATION', 'Unknown operation: ' + task.operationId)
+      const operation = operations.get(execution.operationId)
+      if (!operation) problem('UNKNOWN_OPERATION', 'Unknown operation: ' + execution.operationId)
       const executor = executors.get(operation.executor)!
       const hyperparameters = step.hyperparameters ?? {}
       const derivedParameters = step.derivedParameters ?? {}
       check(operation.hyperparameters, hyperparameters, 'hyperparameters')
       check(operation.derivedParameters, derivedParameters, 'derived parameters')
-      check(operation.inputs, task.inputs, 'inputs')
+      check(operation.inputs, execution.inputs, 'inputs')
       verifyPrograms(derivedParameters, run.directory)
-      const outputDirectory = join(this.store.directory, 'artifacts', run.id, task.id, attemptId)
+      const outputDirectory = join(this.store.directory, 'artifacts', run.id, execution.id, attemptId)
       mkdirSync(outputDirectory, { recursive: true })
       const pinned = snapshot(executor, outputDirectory)
       const request: WorkerRequest = {
         type: 'execute', runId: id, stepId: step.id, operationId: operation.id, executorId: executor.id, executionId,
-        attemptId, inputs: task.inputs, hyperparameters, derivedParameters, operationDirectory: operation.directory,
+        attemptId, inputs: execution.inputs, hyperparameters, derivedParameters, operationDirectory: operation.directory,
         workflowDirectory: run.directory, outputDirectory,
       }
       const updated = this.store.change(id, (current, events) => {
@@ -280,9 +280,9 @@ export class Engine {
           continue
         }
         if (!active(run)) continue
-        for (const task of run.executions) {
+        for (const execution of run.executions) {
           if (this.running.size >= this.concurrency) break
-          if (task.status === 'ready') this.launch(run.id, task.id)
+          if (execution.status === 'ready') this.launch(run.id, execution.id)
         }
       }
       if (until && !active(this.store.get(until)) && ![...this.running.values()].some(work => work.runId === until)) break

@@ -1,77 +1,102 @@
 # Architecture and YAML
 
-Build a standalone product in `dsh-ankdesh/sam-flows/`. Use the current `saf-wfs` YAML as the starting point. Retain its ordered `workflow` list, `info` metadata, named executors, and references to earlier results. The new format defines how to resolve hyperparameters and how to pass data during a run.
-
-The portable core owns resolution, execution order, and recovery. dsh-ankdesh provides the first host, Cordis executor plugins, and interactive AI authoring. A later workflow editor, Python host, and HTTP host will use the portable contracts.
+`sam-flows` defines, resolves, and runs workflows across `dsh`, the standalone Python host, and the workflow editor. All hosts share the same v2 JSON Schemas in `schemas/v2/`, the same operation catalog, and the same worker contract. See the [terminology guide](TERMINOLOGY.md).
 
 ## Components
 
 | Component | Responsibility |
 |---|---|
-| Contracts | Publish versioned workflow, executor manifest, and event schemas as plain files. Other hosts can use these schemas directly. |
-| Workflow core | Validate workflows, resolve hyperparameters, and advance runs in list order. Use injected catalog, resolver, execution transport, and run store interfaces. |
-| dsh host | Boot named Cordis profiles, register executor plugins, expose operator commands, and bind authoring chat to a workspace. |
-| Executor plugin | Implement one or more named, versioned executors. Each operation selects one exact executor. |
-| Authoring service | Inspect the catalog, validate and stage drafts, and record the exact draft the operator accepts. |
+| Contracts | Publish `workflow`, `operation`, `executor`, `request`, `result`, and `event` JSON Schemas in `schemas/v2/`. |
+| Catalog | Load shared operations from `operations/`, shared executors from `executors/`, and application operations from `applications/<app>/operations/`. |
+| Workflow definition | Validate YAML 1.2 documents, verify data links and joins, and resolve templates into resolved workflows. |
+| Runner engine | Admit resolved workflows, schedule ready step executions, handle fan-out and joins, and recover interrupted runs. |
+| Worker | Copy or pin executor files, verify generated programs, start the runtime process (`node`, `python`, or `native`), and return a worker result. |
+| Authoring and editor | Validate and stage drafts in `dsh` chat, or edit working drafts and review Assistant proposals in the workflow editor. |
 
-Use TypeScript for v1. Keep the contracts and core independent of Cordis, model APIs, and storage implementations.
+## Catalog and applications
+
+An application is a collection of workflows used for a common purpose under `applications/<app>/`. A workflow can declare `application: <app>` to access that application's operations together with the shared catalog as a combined catalog. An operation ID must be unique in the combined catalog.
+
+Each operation lives in its own folder with `operation.yaml` and optional assets. Each operation manifest declares one `executor` ID, JSON Schemas for `inputs`, `outputs`, `hyperparameters`, and `derivedParameters`, `timeoutMs`, and `retrySafe`. Each executor lives in its own folder under `executors/` with `executor.yaml`, its entry script or binary, and its tests. Several operations can reference the same executor.
 
 ## YAML contract
 
-| Current `saf-wfs` idea | V1 format |
+A v2 workflow file uses YAML 1.2 (or JSON, which is valid YAML 1.2) and sets `schemaVersion: 2`. Reject duplicate mapping keys, anchors, aliases, custom tags, and v1 YAML documents.
+
+| Key | Purpose |
 |---|---|
-| `info` and an ordered `workflow` list | Keep both keys in template and resolved YAML. `info` can contain a description and tags. The list defines execution order. |
-| `executor` and `action` | Give each operation a stable `id`. Select its executor with `{id, version}`. For example, `stats` plus `get_sample` can map to a registered `stats.get_sample` executor. |
-| `compile_params`, `args`, and `{{ name }}` | Declare typed workflow `hyperparameters`. Separate an operation’s hyperparameters from its input data. Use explicit template bindings to preserve numbers, booleans, lists, and objects. |
-| `output_key` and `$result.field` | Use the producing operation’s `id` and a JSON Pointer in an input data link. The runner reads the value when it prepares the receiving operation. |
-| Template and trace files | Use `schemaVersion: 1` and `kind: template` or `kind: resolved`. Both forms use the same root mapping. Every operation follows the kind declared by the document. |
+| `schemaVersion` | Must equal `2`. |
+| `kind` | Set `template` for a workflow template or `resolved` for a resolved workflow. |
+| `id` | Workflow identifier. |
+| `application` | Optional application ID for combined catalog resolution. |
+| `info` | Optional `description` and `tags` metadata. |
+| `entry` | Step ID of the first workflow step. |
+| `inputs` | JSON Schema object for workflow inputs supplied when a run starts. |
+| `hyperparameters.limits` | Optional execution limits (`run` and per-operation `operations`). Use `-1` to disable a limit. |
+| `workflow` | List of workflow steps. Each step names `id`, `operation`, and optional `hyperparameters`, `derivedParameters`, `inputs`, `transitions`, and `join`. |
+| `layout` | Optional editor coordinates and step names (`layout.<stepId>.label`). Runners ignore `layout`. |
 
 ### Template example
 
 ```yaml
-schemaVersion: 1
+schemaVersion: 2
 kind: template
-id: log-report
+id: log-preview
 info:
-  description: Preview a synthetic log and format a report.
+  description: Sample a log and render a preview.
   tags: [log-analysis]
-hyperparameters:
-  previewLimit: {type: integer, default: 2}
+entry: sample
+inputs:
+  type: object
+  properties:
+    lines:
+      type: array
+  required: [lines]
+  additionalProperties: false
 workflow:
   - id: sample
-    executor: {id: text.sample, version: "1.0.0"}
+    operation: sample-log
     hyperparameters:
-      limit: {workflowHyperparameter: previewLimit}
+      limit: 2
     inputs:
-      lines: {value: ["INFO start", "WARN retry", "INFO ready"]}
-  - id: report
-    executor: {id: text.report, version: "1.0.0"}
-    resolve: true
-    hyperparameters: {}
-    inputs:
-      lines: {fromOperation: sample, pointer: /lines}
+      lines:
+        workflowInput: /lines
+    transitions:
+      - to: preview
+        inputs:
+          lines:
+            output: /lines
+  - id: preview
+    operation: format-preview
+    hyperparameters:
+      title: Log preview
+    inputs: {}
 ```
 
-Template hyperparameter bindings use either `{value: ...}` or `{workflowHyperparameter: name}`. Input entries use either a literal binding `{value: ...}` or a data link `{fromOperation: id, pointer: /path}`. Only input entries can link to earlier outputs.
+### Data links and transitions
 
-### Resolved form
+A step uses `inputs` (for the `entry` step) or `transitions[].inputs` (for routed steps) to supply each named input. Each data link uses one binding key:
 
-The resolved document uses the same `id`, `info`, and ordered `workflow` list. Set `kind: resolved` and record `sourceTemplateDigest`. Omit the top-level hyperparameter declarations and all operation `resolve` flags. In the example, the sample operation has `hyperparameters: {limit: 2}`. The report operation has `hyperparameters: {title: "Log preview"}`. It retains its input link to `sample`. Both operations execute during the run, and the report receives the two lines returned by the sample.
+- `value`: a literal JSON value.
+- `workflowInput`: a JSON Pointer into the run's workflow inputs.
+- `input`: a JSON Pointer into the current step execution's inputs.
+- `output`: a JSON Pointer into the current step execution's outputs.
+- `item`: a JSON Pointer into the current array item during a fan-out.
+
+A transition can use `when: {pointer, equals}` to match an output value, or `otherwise: true` when no other transition matches. A transition can set `each` to a JSON Pointer for an output array to start one step execution per item. A step with `join.required` waits until incoming transitions with the same `joinKey` supply all required input names. Transitions can form branches and back edges for loop passes.
 
 ## Validation and resolution
 
-1. Parse the entire template and validate its structure, supplied values, data links, and exact executor contracts before calling a resolver.
-2. Bind explicit hyperparameter values and declared defaults. Call each opted-in resolver in list order. A resolver can fill missing hyperparameters from the supplied context. It must preserve bound values. Its interface gives it access to preparation data only.
-3. Validate all final hyperparameters and write the resolved YAML atomically. If any resolver or validation check fails, return diagnostics and leave the destination without a new artifact.
-4. Accept only resolved YAML for execution. Hyperparameters are concrete values at admission. Changing one requires a new resolution. The runner prepares each operation’s data inputs when its earlier results are available.
+1. Parse the workflow template with strict YAML 1.2 rules and validate it against `schemas/v2/workflow.schema.json`.
+2. Load the shared catalog or combined catalog and validate every operation manifest and executor manifest.
+3. Apply template hyperparameters, optional hyperparameter overrides (`--values`), and optional preparation context (`--context`).
+4. Run any declared resolvers for `derivedParameters` (such as `generatePython` or `generateText`), run any `programVerifier`, and save generated files beside the resolved workflow.
+5. Validate final `hyperparameters` and `derivedParameters` against each operation contract and write the resolved workflow with `kind: resolved`.
 
-Use a strict YAML 1.2 parser and JSON Schema validation. Reject duplicate mapping keys, custom tags, anchors, aliases, unknown fields, mixed forms, duplicate operation IDs, and input links to the same or a later operation. Treat strings in literal entries as data. Give diagnostic messages a document path.
+Only a resolved workflow can start a run. Changing a hyperparameter or generated program requires a new resolution.
 
-Each executor manifest declares its exact ID and version, hyperparameter schema, input schema, output schema, optional resolver, timeout, and retry capability. Declare model use separately for the resolver and execution handler. Show these requirements to the operator. Validate materialized inputs before dispatch and outputs before they become available to later operations.
-
-Use the existing `saf-wfs` files as design references and fixtures. See `example_project/workflows/test_workflow.yaml`, `example_project/traces/test_trace.yaml`, and `core/yaml_parser.mojo` in the saf-wfs checkout. Reject legacy documents with an actionable diagnostic. In particular, `phase: compile`, implicit substitutions, and trace overrides conflict with the new resolution contract. A converter is follow-on work. V1 supports sequential runs with bounded JSON data. Branches, loops, parallel execution, and large artifact transport are follow-on work.
-
-## Related plan files
+## Related documents
 
 - [Events and execution](02-events-and-execution.md)
 - [Authoring and delivery](03-authoring-and-delivery.md)
+- [Workflow editor guide](workflow-editor.md)

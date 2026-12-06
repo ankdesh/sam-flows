@@ -1,15 +1,15 @@
 # Use sam-flows with dsh Web and Amazon Bedrock
 
-Use a [verified dsh installation](../README.md#use-dsh-web-and-model-access). Configure AWS credentials in the host. For the Claude Sonnet 4.6 US inference profile, set `AWS_REGION=us-east-1` and make sure your account can call the profile.
+Use a [verified dsh installation](../README.md#use-dsh-web-and-model-access). Configure AWS credentials in the host environment. For the Claude Sonnet 4.6 US inference profile, set `AWS_REGION=us-east-1` and confirm your account can call that profile.
 
 ## Draft and accept a workflow
 
-1. Start `node scripts/launch.mjs workflow-author --host 127.0.0.1 --no-open`.
-2. Open the URL printed by dsh. Choose Claude Sonnet 4.6 (US) from the Amazon Bedrock route.
-3. Ask dsh to list the operations. Ask it to draft a YAML v2 workflow that uses the preview operation. Give it a title and two example log lines.
-4. Ask dsh to validate and stage the template. Read the staged YAML and the draft information.
+1. Start `dsh` chat with `node scripts/launch.mjs workflow-author --host 127.0.0.1 --no-open`.
+2. Open the URL printed by `dsh`. Select Claude Sonnet 4.6 (US) from the Amazon Bedrock route.
+3. Ask the Assistant to list operations from the catalog. Ask it to write a v2 workflow template that uses the `format-preview` operation. Give it a title and two example log lines.
+4. Ask the Assistant to validate and create a staged draft for the workflow template. Read the staged YAML, draft ID, digest, and workspace revision.
 
-The screenshots show the model picker and draft review flow. They come from the earlier v1 tutorial. The v2 template uses an operation ID in each step.
+The screenshots below show the model picker and staged draft review flow. They come from the earlier v1 tutorial. A v2 workflow template names an operation ID in each workflow step.
 
 ![Select the Bedrock model](media/bedrock-workflow/01-select-bedrock.png)
 
@@ -17,7 +17,7 @@ The screenshots show the model picker and draft review flow. They come from the 
 
 ![Read the draft receipt](media/bedrock-workflow/03-read-draft-receipt.png)
 
-Accept the exact draft. Copy the saved path from the acceptance receipt.
+Accept the exact staged draft. Copy the saved workflow file path from the acceptance receipt.
 
 ```sh
 node scripts/launch.mjs workflow-runner accept-draft DRAFT_ID --digest DIGEST --revision REVISION
@@ -27,9 +27,9 @@ node scripts/launch.mjs workflow-runner run preview.resolved.yaml
 
 ## Resolve a generated Python parser
 
-Use the supplied template. The model uses the prompt and optional context to generate a parser. Resolution saves the program and its reference. The ordinary runner can run this resolved workflow without making a model call.
+Start from the supplied workflow template. The resolver calls a model with the generation prompt and preparation context to write a Python parser. Resolution saves the generated program and records its file reference in `derivedParameters`. The standard runner executes the resolved workflow without calling a model.
 
-Enable the `amazon-bedrock` provider in the `workflow-runner-ai` dsh profile. Start the profile once to create its files. Add this entry to its `cordis.patch.yml`. Keep the AWS credentials in the host environment.
+Enable the `amazon-bedrock` model provider in the `workflow-runner-ai` profile. Start the profile once to create its files. Add this entry to its `cordis.patch.yml`. Keep AWS credentials in the host environment.
 
 ```yaml
 - id: llm-pi-ai
@@ -37,6 +37,8 @@ Enable the `amazon-bedrock` provider in the `workflow-runner-ai` dsh profile. St
     providers:
       amazon-bedrock: {}
 ```
+
+Run resolution and execution with these commands:
 
 ```sh
 export AWS_REGION=us-east-1
@@ -49,4 +51,4 @@ node scripts/launch.mjs workflow-runner-ai resolve "$flow_dir/generated.template
 node scripts/launch.mjs workflow-runner run "$flow_dir/generated.resolved.yaml" --inputs "$flow_dir/normal.inputs.json"
 ```
 
-Keep the resolved YAML with its `.workflow-programs` directory. To test live model access at runtime, run `model-smoke.resolved.yaml` with `workflow-runner-ai` or the Python CLI with its model dependencies installed.
+Keep the resolved workflow with its `.workflow-programs` directory. To test live model access during a run, run `model-smoke.resolved.yaml` with `workflow-runner-ai` or the Python runner with its `models` extra installed.
