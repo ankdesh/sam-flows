@@ -1,4 +1,4 @@
-export const stepSize = { width: 166, height: 78 }
+export const stepSize = { width: 196, height: 94 }
 const clearance = 13
 const lead = 24
 const laneWidth = 16

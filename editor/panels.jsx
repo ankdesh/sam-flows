@@ -2,14 +2,14 @@ import React, { useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
 import { Field } from './inspector.jsx'
 import { edgeParts, humanize, stepLabels } from './graph-model.js'
+import { isTerminalRunStatus } from './runner-state.js'
 
 const object = {
   validate: value => value && typeof value === 'object' && !Array.isArray(value),
   message: 'Enter a JSON object.',
 }
-const terminal = status => !['queued', 'running'].includes(status)
 
-function Overrides({ saved, catalog, values, setValues, errors }) {
+export function Overrides({ saved, catalog, values, setValues, errors }) {
   const [selected, select] = useState('')
   const names = stepLabels(saved.workflow, saved.layout)
   const eligible = saved.workflow.workflow.flatMap(step => {
@@ -54,80 +54,13 @@ function Overrides({ saved, catalog, values, setValues, errors }) {
   </section>
 }
 
-export function RunPanel({ saved, catalog, available, action, errors, install, onRunUpdate, onFocusStep }) {
-  const [values, setValues] = useState({})
-  const [context, setContext] = useState({})
-  const [inputs, setInputs] = useState({})
-  const [result, setResult] = useState(null)
-  const [runNames, setRunNames] = useState(new Map())
-  const [executionId, setExecutionId] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState('')
-  const lastRunKeyRef = useRef('')
-  const lastStatusRef = useRef('')
-  const current = result?.run
-  const id = current?.id
-  const status = current?.status
-
-  useEffect(() => {
-    if (!onRunUpdate) return
-    if (!current) {
-      if (lastRunKeyRef.current !== '') {
-        lastRunKeyRef.current = ''
-        lastStatusRef.current = ''
-        onRunUpdate(null)
-      }
-      return
-    }
-    const stepStatuses = {}
-    for (const item of current.executions ?? []) {
-      const prev = stepStatuses[item.stepId]
-      if (item.status === 'active' || item.status === 'failed' || !prev) stepStatuses[item.stepId] = item.status
-      else if (item.status === 'succeeded' && prev !== 'active' && prev !== 'failed') stepStatuses[item.stepId] = item.status
-    }
-    const previous = lastStatusRef.current
-    const transitioned = Boolean(previous && previous !== current.status && terminal(current.status))
-    const payload = { id: current.id, status: current.status, stepStatuses, transitioned }
-    const signature = JSON.stringify(payload)
-    if (lastRunKeyRef.current === signature) return
-    lastRunKeyRef.current = signature
-    lastStatusRef.current = current.status
-    onRunUpdate(payload)
-  }, [current, onRunUpdate])
-
-  useEffect(() => {
-    if (!id || terminal(status)) return
-    let active = true
-    const refresh = async () => {
-      try {
-        const latest = await api.status(id)
-        if (active) setResult(latest)
-      } catch (error) {
-        if (active) setFailure(error.message)
-      }
-    }
-    const timer = setInterval(refresh, 650)
-    void refresh()
-    return () => { active = false; clearInterval(timer) }
-  }, [id, status])
-  const invoke = async () => {
-    setBusy(true)
-    setFailure('')
-    try {
-      const snapshot = await action()
-      if (!snapshot) return
-      if (snapshot.workflow.kind === 'template') {
-        const resolved = await api.resolve(snapshot.key, snapshot.savedRevision, values, context)
-        install(resolved)
-      } else {
-        const run = await api.run(snapshot.key, snapshot.savedRevision, inputs)
-        setRunNames(stepLabels(run.workflow, snapshot.layout))
-        setResult({ run, events: [] })
-        setExecutionId('')
-      }
-    } catch (error) { setFailure(error.message) } finally { setBusy(false) }
-  }
-  const execution = current?.executions.find(item => item.id === executionId)
+export function RunPanel({ saved, catalog, canSave, runner, errors, onFocusStep }) {
+  const {
+    values, setValues, context, setContext, inputs, setInputs,
+    result, currentRun, runNames, executionId, setExecutionId,
+    busy, failure, hasRunErrors, needsSave, canInvoke, invoke, cancel,
+  } = runner
+  const execution = currentRun?.executions.find(item => item.id === executionId)
   return <div className="stack">
     <section className="stack">
       <header><p className="kicker">Workflow runner</p><h2>{saved.workflow.kind === 'template' ? 'Resolve template' : 'Start a run'}</h2></header>
@@ -139,20 +72,20 @@ export function RunPanel({ saved, catalog, available, action, errors, install, o
         <Field name="Workflow inputs (JSON)" field="run/inputs" value={inputs} schema={object} change={setInputs} errors={errors} />
         <details><summary>Input schema</summary><pre>{JSON.stringify(saved.workflow.inputs, null, 2)}</pre></details>
       </>}
-      {!available && <p className="muted">Save the workflow to use the current revision.</p>}
+      {needsSave && !canSave && <p className="muted">Resolve workflow review issues before continuing.</p>}
+      {needsSave && canSave && <p className="muted">Unsaved draft changes will be saved automatically.</p>}
       {failure && <p role="alert" className="error">{failure}</p>}
-      <div><button className="primary" disabled={!available || busy ||
-        Object.keys(errors.values).some(key => key.startsWith('run/'))} onClick={invoke}>
+      <div><button className="primary" disabled={!canInvoke || hasRunErrors} onClick={() => void invoke()}>
         {busy ? 'Working…' : saved.workflow.kind === 'template' ? 'Resolve' : 'Run workflow'}
       </button></div>
     </section>
     <section className="form-section stack">
       <header><p className="kicker">Run progress</p><h2>Step executions</h2></header>
-      {current ? <>
-        <div className="spread"><span className="badge" aria-live="polite">{current.status}</span>
-          {!terminal(current.status) && <button onClick={() => api.cancel(id).catch(error => setFailure(error.message))}>Cancel run</button>}</div>
-        {current.error && <details className="panel-group"><summary className="error">Run failed</summary><pre>{current.error.message}</pre></details>}
-        <div className="execution-list">{current.executions.map(item =>
+      {currentRun ? <>
+        <div className="spread"><span className="badge" aria-live="polite">{currentRun.status}</span>
+          {!isTerminalRunStatus(currentRun.status) && <button onClick={() => void cancel()}>Cancel run</button>}</div>
+        {currentRun.error && <details className="panel-group"><summary className="error">Run failed</summary><pre>{currentRun.error.message}</pre></details>}
+        <div className="execution-list">{currentRun.executions.map(item =>
           <button key={item.id} aria-pressed={executionId === item.id} onClick={() => { setExecutionId(item.id); onFocusStep?.(item.stepId) }}>
             <span>{runNames.get(item.stepId) ?? 'Step'}</span><span>{item.status}</span></button>)}</div>
         {execution && <><h3>{runNames.get(execution.stepId) ?? 'Step'} outputs</h3><pre>{JSON.stringify(execution.outputs ?? null, null, 2)}</pre></>}

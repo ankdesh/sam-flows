@@ -13,6 +13,7 @@ import { Dialog, ProposalPanel, RunPanel } from './panels.jsx'
 import { PreferencesDialog } from './PreferencesDialog.jsx'
 import { useThemePreference } from './preferences.js'
 import { RightSidebar } from './RightSidebar.jsx'
+import { useWorkflowRunner } from './runner-state.js'
 import { Toast } from './Toast.jsx'
 import { FormError, NewWorkflowForm, OpenWorkflowDialog } from './WorkflowDialogs.jsx'
 import {
@@ -53,7 +54,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
   const [invalid, setInvalid] = useState({})
   const [yaml, setYaml] = useState('')
   const [busy, setBusy] = useState(false)
-  const [runInfo, setRunInfo] = useState(null)
+  const [popupStepId, setPopupStepId] = useState(null)
   const [proposalInfo, setProposalInfo] = useState({ pendingCount: 0, diff: {} })
   const [toast, setToast] = useState(null)
   const toastId = useRef(0)
@@ -132,9 +133,9 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     setSelected(first ? stepKey(first.id) : null)
     setInvalid({})
     setMenu(null)
+    setPopupStepId(null)
     setError('')
     setYamlOpen(false)
-    setRunInfo(null)
     setProposalInfo({ pendingCount: 0, diff: {} })
     fit(count => count + 1)
     if (!keepPanel) setPanelTab('workflow')
@@ -188,16 +189,20 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
   }
 
   async function save() {
-    if (Object.keys(invalid).some(key => !key.startsWith('run/'))) return
+    if (Object.keys(invalid).some(key => !key.startsWith('run/'))) return null
     setBusy(true)
     try {
       await persist(current.current)
       const base = await flush()
-      if (!base) return
+      if (!base) return null
       latest.current = await api.save(base.key, base.version)
       setSaved(latest.current)
       setError('')
-    } catch (error) { setError(error.message) } finally { setBusy(false) }
+      return latest.current
+    } catch (error) {
+      setError(error.message)
+      return null
+    } finally { setBusy(false) }
   }
 
   function undo(redo = false) {
@@ -211,6 +216,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     showDraft(next)
     setSelected(null)
     setSelection(new Set())
+    setPopupStepId(null)
     setInvalid({})
     void persist(next)
   }
@@ -269,11 +275,13 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
       else removeSteps(next, selection.has(target.id) && selection.size > 1 ? selection : new Set([target.id]))
     })
     setInvalid(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith('step/') && !key.startsWith('edge/'))))
+    setPopupStepId(null)
     select(null)
   }
 
   function keyboard(event) {
     const modifier = event.ctrlKey || event.metaKey
+    if (event.key === 'Escape' && popupStepId) { event.preventDefault(); setPopupStepId(null); return }
     if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey) }
     if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); undo(true) }
     if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(selected) }
@@ -348,15 +356,20 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     latest.current = snapshot
     showDraft(next)
     setSaved(snapshot)
+    setPopupStepId(null)
     setSelected(null)
   }, [])
 
-  const handleRunUpdate = useCallback(info => {
-    setRunInfo(info)
-    if (info?.transitioned) {
-      notify(`Workflow run ${info.status}.`, 'run')
-    }
-  }, [notify])
+  const runner = useWorkflowRunner({
+    saved,
+    pending,
+    canSave,
+    flush,
+    save,
+    errors,
+    install,
+    onNotify: notify,
+  })
 
   const handleProposalUpdate = useCallback(info => {
     setProposalInfo(info)
@@ -367,6 +380,12 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     openPanel('workflow')
     const stepId = target.kind === 'step' ? target.id : target.kind === 'edge' ? edgeParts(target.id)[0] : null
     if (stepId) setFocusRequest({ id: stepId, nonce: Date.now() })
+  }
+
+  const focusFirstDiagnostic = () => {
+    if (!diagnostics.length) return
+    const first = diagnostics[0]
+    focusTarget(first.target.includes(':') ? edgeKey(first.target) : first.target === 'workflow' ? { kind: 'workflow' } : stepKey(first.target))
   }
 
   const pickerQuery = search.trim().toLowerCase()
@@ -389,7 +408,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
 
   const tabBadges = {
     workflow: diagnostics.length || 0,
-    run: runInfo && ['queued', 'running'].includes(runInfo.status) ? '●' : 0,
+    run: runner.currentRun && ['queued', 'running'].includes(runner.currentRun.status) ? '●' : 0,
     assistant: proposalInfo.pendingCount || 0,
   }
 
@@ -468,8 +487,8 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
           onClick={() => openPanel('assistant')}>
           {proposalInfo.pendingCount} proposal{proposalInfo.pendingCount === 1 ? '' : 's'}
         </button>}
-        {runInfo && <button type="button" className="status-pill" onClick={() => openPanel('run')}>
-          Run · {runInfo.status}
+        {runner.currentRun && <button type="button" className="status-pill" onClick={() => openPanel('run')}>
+          Run · {runner.currentRun.status}
         </button>}
       </div>
     </div>}
@@ -498,6 +517,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
         <ReactFlowProvider key={saved.key}>
           <Canvas
             draft={draft}
+            saved={saved}
             catalog={scopedCatalog}
             diagnostics={diagnostics}
             selected={selected}
@@ -508,6 +528,8 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
             onReconnect={rewire}
             onPlace={place}
             onMove={move}
+            change={change}
+            errors={errors}
             fitRequest={fitRequest}
             focusRequest={focusRequest}
             keyboard={keyboard}
@@ -516,8 +538,19 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
             menuItems={menus}
             snap={snap}
             theme={theme}
-            stepStatuses={runInfo?.stepStatuses ?? {}}
+            stepStatuses={runner.stepStatuses}
+            stepExecutionCounts={runner.stepExecutionCounts}
             proposalDiff={panelTab === 'assistant' ? proposalInfo.diff : {}}
+            popupStepId={popupStepId}
+            onOpenPopup={stepId => setPopupStepId(stepId)}
+            onClosePopup={() => setPopupStepId(null)}
+            onInspectDetails={stepId => {
+              select(stepKey(stepId))
+              openPanel('workflow')
+            }}
+            runner={runner}
+            onInspectRun={() => openPanel('run')}
+            onFocusDiagnostic={focusFirstDiagnostic}
           />
         </ReactFlowProvider>
         <div className="canvas-footer">
@@ -567,14 +600,11 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
             onAdd={(operationId, application) => add(operationId, { x: 55, y: draft.workflow.workflow.length * 115 + 50 }, null, application)}
           />,
           run: <RunPanel
-            key={saved.key}
             saved={saved}
             catalog={scopedCatalog}
-            available={!pending && !saved.dirty && Boolean(saved.savedRevision)}
-            action={flush}
+            canSave={canSave}
+            runner={runner}
             errors={errors}
-            install={snapshot => install(snapshot, true)}
-            onRunUpdate={handleRunUpdate}
             onFocusStep={stepId => setFocusRequest({ id: stepId, nonce: Date.now() })}
           />,
           assistant: <ProposalPanel
