@@ -51,4 +51,14 @@ test('nearby steps have a straight transition with a centered label', () => {
   const route = transitionRoute(source, end, geometry)
   assert.deepEqual(points(route.path), [source, end])
   assert.deepEqual(route.label, { x: 189, y: 32 })
+  assert.deepEqual(route.pill, { x: 189, y: 39 })
+})
+
+test('parallel transitions between two steps use symmetric mirrored offsets with pill clearance', () => {
+  const geometry = [0, 260].map(x => ({ x, y: 0, width: 196, height: 94 }))
+  const [first, second] = [0, 1].map(index =>
+    transitionRoute({ x: 196, y: 47 }, { x: 260, y: 47 }, geometry, { index, count: 2 }))
+  assert.equal(Math.abs(first.pill.y - 47), Math.abs(second.pill.y - 47))
+  assert(Math.abs(first.pill.y - second.pill.y) >= 36, 'parallel pills stay vertically separated')
+  assert.notEqual(Math.sign(first.pill.y - 47), Math.sign(second.pill.y - 47))
 })

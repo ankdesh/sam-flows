@@ -1,16 +1,19 @@
-import { mkdirSync, readdirSync, readFileSync, lstatSync, existsSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, realpathSync, lstatSync, existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { stringify } from 'yaml'
 import { diagnostic, problem } from '../contracts/types.js'
 import { canonical } from '../contracts/validation.js'
 import { atomicWrite, fingerprint } from '../host/files.js'
-import { CatalogV2, check, schema } from '../core/catalog.js'
+import { CatalogV2, check, digest, localFile, schema } from '../core/catalog.js'
 import { inspect, readWorkflow, type Workflow } from '../core/definition.js'
+import { buildSources } from '../workers/build.js'
 import { graphDiagnostics, type Contract } from './graph.js'
 
 export type Layout = Record<string, { x: number; y: number; label?: string }>
 export type Draft = { workflow: Workflow; layout: Layout; review?: string[] }
+export type InspectedFile = { name: string; size: number; content?: string; truncated?: boolean; binary?: boolean }
 type DraftRecord = Draft & { savedRevision: string | null; savedLayout: Layout; acceptedProposals?: string[] }
+const MAX_INSPECT_BYTES = 128 * 1024
 const identifier = /^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/
 const keyPattern = /^(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.ya?ml$/i
 const hash = (value: unknown) => fingerprint(canonical(value))
@@ -192,6 +195,77 @@ export class Drafts {
 
   private strip<T extends { directory: string }>(entries: Iterable<T>) {
     return [...entries].map(({ directory: _, ...entry }) => entry)
+  }
+
+  private readInspectFile(directory: string, name: string): InspectedFile {
+    const filePath = localFile(directory, name)
+    const buffer = readFileSync(filePath)
+    if (buffer.includes(0)) return { name, size: buffer.length, binary: true }
+    const truncated = buffer.length > MAX_INSPECT_BYTES
+    const slice = truncated ? buffer.subarray(0, MAX_INSPECT_BYTES) : buffer
+    return { name, size: buffer.length, content: slice.toString('utf8'), truncated }
+  }
+
+  private listDirectoryFiles(directory: string, manifestName: string, extraNames: string[] = []): InspectedFile[] {
+    const names = new Set<string>()
+    for (const item of readdirSync(directory, { withFileTypes: true })) {
+      if (!item.name.startsWith('.') && !item.isSymbolicLink() && item.isFile()) names.add(item.name)
+    }
+    for (const candidate of extraNames) {
+      if (candidate && existsSync(join(directory, candidate))) names.add(candidate)
+    }
+    const ordered = [...names].sort((a, b) => (a === manifestName ? -1 : b === manifestName ? 1 : a.localeCompare(b)))
+    return ordered.map(name => this.readInspectFile(directory, name))
+  }
+
+  /** Return read-only operation contract, operation folder files, and referenced executor files. */
+  operationDetails(operationId: string, application?: string) {
+    if (!identifier.test(operationId)) problem('UNKNOWN_OPERATION', 'Unknown operation: ' + operationId)
+    const { operations, executors } = this.catalog.read(application)
+    const operation = operations.get(operationId)
+    if (!operation) problem('UNKNOWN_OPERATION', 'Unknown operation: ' + operationId)
+    const executor = executors.get(operation.executor)
+    if (!executor) problem('CATALOG_REFERENCE', 'Missing executor: ' + operation.executor)
+    const sharedRoot = realpathSync(join(this.catalog.directory, 'operations'))
+    const scope = realpathSync(dirname(operation.directory)) === sharedRoot ? 'shared' : 'application'
+    const { directory: operationDirectory, ...operationContract } = operation
+    const { directory: executorDirectory, ...executorManifest } = executor
+    const sourceEntry = Object.hasOwn(buildSources, executor.entry) ? buildSources[executor.entry] : undefined
+    const executorCandidates = [sourceEntry, executor.entry, executor.programVerifier, ...(executor.files ?? [])].filter(
+      (value): value is string => Boolean(value),
+    )
+    return {
+      scope,
+      application: scope === 'application' ? (application ?? null) : null,
+      operation: operationContract as Contract,
+      operationFiles: this.listDirectoryFiles(operationDirectory, 'operation.yaml'),
+      executor: executorManifest,
+      executorFiles: this.listDirectoryFiles(executorDirectory, 'executor.yaml', executorCandidates),
+    }
+  }
+
+  /** Return the resolved Python derived-parameter program for a workflow step when present on disk. */
+  stepProgram(key: string, stepId: string, paramKey: string) {
+    if (!paramKey) problem('UNKNOWN_PROGRAM', 'Specify a derived parameter name.')
+    const { workflow } = this.get(key)
+    const step = workflow.workflow.find(item => item.id === stepId)
+    if (!step) problem('UNKNOWN_STEP', 'Unknown step: ' + stepId)
+    const raw = step.derivedParameters?.[paramKey]
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.kind !== 'python-program' ||
+        typeof raw.path !== 'string' || typeof raw.digest !== 'string') {
+      problem('UNKNOWN_PROGRAM', 'No resolved Python program for ' + stepId + '/' + paramKey)
+    }
+    const workflowDir = dirname(this.path(key))
+    if (!existsSync(workflowDir)) problem('UNKNOWN_PROGRAM', 'Save the workflow before inspecting resolved program files.')
+    const file = this.readInspectFile(workflowDir, raw.path)
+    const rawBytes = readFileSync(localFile(workflowDir, raw.path))
+    return {
+      param: paramKey,
+      path: raw.path,
+      digest: raw.digest,
+      verified: digest(rawBytes) === raw.digest,
+      ...file,
+    }
   }
 
   contracts(application?: string) {

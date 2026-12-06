@@ -61,6 +61,7 @@ export function StepPopup({
       role="dialog"
       aria-label={`${title} quick inspector`}
       onClick={event => event.stopPropagation()}
+      onDoubleClick={event => event.stopPropagation()}
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.stopPropagation()

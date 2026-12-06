@@ -14,11 +14,12 @@ import { PreferencesDialog } from './PreferencesDialog.jsx'
 import { useThemePreference } from './preferences.js'
 import { RightSidebar } from './RightSidebar.jsx'
 import { useWorkflowRunner } from './runner-state.js'
+import { StepDetailsModal } from './StepDetailsModal.jsx'
 import { Toast } from './Toast.jsx'
 import { FormError, NewWorkflowForm, OpenWorkflowDialog } from './WorkflowDialogs.jsx'
 import {
   addTransition, arrange, edgeKey, edgeParts, filename, folder, hierarchicalCatalogEntries, humanize,
-  labelKey, nextStepId, nextStepLabel, operationsForWorkflow, reconnect, removeSteps, removeTransition,
+  insertStepOnTransition, labelKey, nextStepId, nextStepLabel, operationsForWorkflow, reconnect, removeSteps, removeTransition,
   reviewEdge, stepAt, stepKey, stepLabel, stepLabels, transitionAt,
 } from './graph-model.js'
 
@@ -55,6 +56,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
   const [yaml, setYaml] = useState('')
   const [busy, setBusy] = useState(false)
   const [popupStepId, setPopupStepId] = useState(null)
+  const [detailsStepId, setDetailsStepId] = useState(null)
   const [proposalInfo, setProposalInfo] = useState({ pendingCount: 0, diff: {} })
   const [toast, setToast] = useState(null)
   const toastId = useRef(0)
@@ -134,6 +136,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     setInvalid({})
     setMenu(null)
     setPopupStepId(null)
+    setDetailsStepId(null)
     setError('')
     setYamlOpen(false)
     setProposalInfo({ pendingCount: 0, diff: {} })
@@ -217,6 +220,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     setSelected(null)
     setSelection(new Set())
     setPopupStepId(null)
+    setDetailsStepId(currentId => (currentId && stepAt(next, currentId) ? currentId : null))
     setInvalid({})
     void persist(next)
   }
@@ -276,6 +280,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     })
     setInvalid(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith('step/') && !key.startsWith('edge/'))))
     setPopupStepId(null)
+    setDetailsStepId(null)
     select(null)
   }
 
@@ -289,6 +294,26 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
 
   function place(source, position = { x: 55, y: 55 }, anchor) {
     setDialog({ kind: 'picker', source, position, anchor })
+  }
+
+  function placeInsert(insertEdgeId, anchor) {
+    setDialog({ kind: 'picker', insertEdgeId, anchor })
+  }
+
+  function insertStep(edgeIdToSplit, operation, application) {
+    let inserted
+    let boundApp = false
+    change(next => {
+      if (application && !next.workflow.application) {
+        next.workflow.application = application
+        boundApp = true
+      }
+      inserted = insertStepOnTransition(next, edgeIdToSplit, operation)
+    })
+    if (inserted) select(stepKey(inserted.stepId))
+    setDialog(null)
+    setYamlOpen(false)
+    if (boundApp) notify(`Bound workflow to application "${application}".`, 'workflow')
   }
 
   function menus(target, point = { x: 55, y: 55 }, anchor) {
@@ -305,6 +330,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     const step = stepAt(current.current, target.id)
     const from = current.current.layout[step.id]
     return [
+      { label: 'Inspect step details', run: () => { setPopupStepId(null); select(target); setDetailsStepId(step.id) } },
       { label: 'Edit parameters', run: () => { select(null); requestAnimationFrame(() => select(target)); openPanel('workflow') } },
       { label: 'Rename step', run: () => setDialog({ kind: 'rename', id: step.id }) },
       { label: 'Duplicate step', run: () => {
@@ -357,6 +383,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
     showDraft(next)
     setSaved(snapshot)
     setPopupStepId(null)
+    setDetailsStepId(null)
     setSelected(null)
   }, [])
 
@@ -528,6 +555,8 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
             onReconnect={rewire}
             onPlace={place}
             onMove={move}
+            onInsertEdge={placeInsert}
+            onDeleteEdge={id => remove(edgeKey(id))}
             change={change}
             errors={errors}
             fitRequest={fitRequest}
@@ -545,8 +574,14 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
             onOpenPopup={stepId => setPopupStepId(stepId)}
             onClosePopup={() => setPopupStepId(null)}
             onInspectDetails={stepId => {
+              setPopupStepId(null)
               select(stepKey(stepId))
-              openPanel('workflow')
+              setDetailsStepId(stepId)
+            }}
+            onOpenStepDetails={stepId => {
+              setPopupStepId(null)
+              select(stepKey(stepId))
+              setDetailsStepId(stepId)
             }}
             runner={runner}
             onInspectRun={() => openPanel('run')}
@@ -621,14 +656,16 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
 
     <Toast toast={toast} onDismiss={() => setToast(null)} onInspect={tab => openPanel(tab)} />
 
-    {dialog?.kind === 'picker' && <Dialog title={dialog.source ? 'Add connected step' : 'Add step'} anchor={dialog.anchor} close={() => setDialog(null)}>
+    {dialog?.kind === 'picker' && <Dialog title={dialog.insertEdgeId ? 'Insert step' : dialog.source ? 'Add connected step' : 'Add step'} anchor={dialog.anchor} close={() => setDialog(null)}>
       <label className="field"><span>Search operations</span><input autoFocus value={search} onChange={event => setSearch(event.target.value)} /></label>
       <div className="catalog-tree">
         {pickerGroups.map(group => <div key={group.label} className="stack">
           <small className="kicker">{group.label}</small>
           <div className="operation-list">
             {group.operations.map(operation => <button key={(group.application ?? 'shared') + ':' + operation.id}
-              onClick={() => add(operation.id, dialog.position, dialog.source, group.application)}>
+              onClick={() => dialog.insertEdgeId
+                ? insertStep(dialog.insertEdgeId, operation.id, group.application)
+                : add(operation.id, dialog.position, dialog.source, group.application)}>
               <span>{humanize(operation.id)}</span><code>{operation.executor}</code>
             </button>)}
           </div>
@@ -669,6 +706,7 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
 
     {dialog?.kind === 'shortcuts' && <Dialog title="Keyboard shortcuts" close={() => setDialog(null)}>
       <dl className="contract">
+        <div><dt>Inspect focused step details</dt><dd>Enter</dd></div>
         <div><dt>Graph actions</dt><dd>Shift+F10</dd></div>
         <div><dt>Undo</dt><dd>Ctrl/⌘+Z</dd></div>
         <div><dt>Redo</dt><dd>Ctrl/⌘+Shift+Z</dd></div>
@@ -686,6 +724,26 @@ export function WorkflowEditor({ openAssistant = defaultGrant } = {}) {
         <button className="primary">Reconnect</button>
       </FormError>
     </Dialog>}
+
+    {detailsStepId && draft && scopedCatalog && stepAt(draft, detailsStepId) && <StepDetailsModal
+      saved={saved}
+      draft={draft}
+      catalog={scopedCatalog}
+      stepId={detailsStepId}
+      diagnostics={diagnostics}
+      errors={errors}
+      change={change}
+      runner={runner}
+      undo={undo}
+      canUndo={history.current.past.length > 0}
+      canRedo={history.current.future.length > 0}
+      pending={pending}
+      onSelectStep={stepId => {
+        select(stepKey(stepId))
+        setDetailsStepId(stepId)
+      }}
+      onClose={() => setDetailsStepId(null)}
+    />}
   </main>
 }
 

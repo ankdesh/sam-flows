@@ -176,3 +176,103 @@ export function removeSteps(draft, ids) {
   if (ids.has(draft.workflow.entry)) draft.workflow.entry = ''
   for (const id of ids) delete draft.layout[id]
 }
+
+/** Insert a new workflow step along an existing transition, keeping source conditions and flagging bindings for review. */
+export function insertStepOnTransition(draft, edgeIdToSplit, operation, fallbackPosition) {
+  const [sourceId] = edgeParts(edgeIdToSplit)
+  const route = transitionAt(draft, edgeIdToSplit)
+  if (!route) return null
+  const targetId = route.to
+  const id = nextStepId(draft, operation)
+  const label = nextStepLabel(draft, humanize(operation))
+  const fromPos = draft.layout[sourceId] ?? { x: 55, y: 55 }
+  const toPos = draft.layout[targetId] ?? fallbackPosition ?? { x: fromPos.x + 250, y: fromPos.y }
+  if (toPos.x > fromPos.x && toPos.x - fromPos.x < 420) {
+    const shift = 420 - (toPos.x - fromPos.x)
+    for (const step of draft.workflow.workflow) {
+      const pos = draft.layout[step.id]
+      if (pos && pos.x >= toPos.x) pos.x += shift
+    }
+  }
+  const insertedPos = {
+    x: Math.round((fromPos.x + (draft.layout[targetId]?.x ?? toPos.x)) / 2),
+    y: Math.round((fromPos.y + toPos.y) / 2),
+  }
+  draft.workflow.workflow.push({ id, operation })
+  draft.layout[id] = { ...insertedPos, label }
+
+  const joinKey = route.joinKey
+  delete route.joinKey
+  route.to = id
+  route.inputs = {}
+  reviewEdge(draft, edgeIdToSplit, true)
+
+  const outgoingEdgeId = addTransition(draft, id, targetId)
+  if (joinKey) transitionAt(draft, outgoingEdgeId).joinKey = joinKey
+  reviewEdge(draft, outgoingEdgeId, true)
+
+  return { stepId: id, incomingEdgeId: edgeIdToSplit, outgoingEdgeId }
+}
+
+/** Build visual pill metadata (icon, text, tone) for a workflow transition route. */
+export function transitionPill(route, { isLoop = false, hasProblem = false } = {}) {
+  if (hasProblem) return { icon: '!', text: 'Needs input', tone: 'warn' }
+  if (isLoop) return { icon: '↻', text: route.when?.pointer === '/retry' ? 'retry' : 'loop', tone: 'loop' }
+  if (route.each !== undefined) return { icon: '⑂', text: `each: ${route.each || '/'}`, tone: 'fanout' }
+  if (route.when) {
+    const value = String(route.when.equals)
+    if (value === 'success' || value === 'true') return { icon: '✓', text: value, tone: 'success' }
+    if (value === 'failure' || value === 'error' || value === 'false') return { icon: '✕', text: value, tone: 'failure' }
+    return { icon: '◇', text: value, tone: 'condition' }
+  }
+  if (route.otherwise) return { icon: '↳', text: 'otherwise', tone: 'neutral' }
+  if (route.joinKey) return { icon: '⇢', text: 'join', tone: 'neutral' }
+  return null
+}
+
+/** Return incoming transition descriptors targeting stepId. */
+export function incomingTransitions(draft, stepId) {
+  return draft.workflow.workflow.flatMap(source =>
+    (source.transitions ?? []).flatMap((route, index) =>
+      route.to === stepId ? [{ id: edgeId(source.id, index), source: source.id, index, route }] : [],
+    ),
+  )
+}
+
+/** Return outgoing transition descriptors leaving stepId. */
+export function outgoingTransitions(draft, stepId) {
+  const step = stepAt(draft, stepId)
+  return (step?.transitions ?? []).map((route, index) => ({
+    id: edgeId(stepId, index),
+    index,
+    route,
+  }))
+}
+
+/** Read the per-operation execution limit override if configured. */
+export function operationLimit(workflow, operationId) {
+  const operations = workflow?.hyperparameters?.limits?.operations
+  return operations && Object.hasOwn(operations, operationId) ? operations[operationId] : undefined
+}
+
+/** Update or clear a per-operation execution limit without leaving empty limit containers. */
+export function setOperationLimit(workflow, operationId, limit) {
+  if (limit === undefined) {
+    const operations = workflow.hyperparameters?.limits?.operations
+    if (!operations || !Object.hasOwn(operations, operationId)) return
+    delete operations[operationId]
+    if (!Object.keys(operations).length) delete workflow.hyperparameters.limits.operations
+    if (!Object.keys(workflow.hyperparameters.limits).length) delete workflow.hyperparameters.limits
+    if (!Object.keys(workflow.hyperparameters).length) delete workflow.hyperparameters
+    return
+  }
+  workflow.hyperparameters ??= {}
+  workflow.hyperparameters.limits ??= {}
+  workflow.hyperparameters.limits.operations ??= {}
+  Object.defineProperty(workflow.hyperparameters.limits.operations, operationId, {
+    value: limit,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  })
+}

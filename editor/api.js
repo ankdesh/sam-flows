@@ -20,6 +20,10 @@ async function request(url, data, credential) {
 export const api = {
   list: () => request('/workflows'),
   catalog: () => request('/catalog'),
+  operationDetails: (id, application) =>
+    request('/catalog/operations/' + path(id) + (application ? '?application=' + encodeURIComponent(application) : '')),
+  stepProgram: (key, stepId, param) =>
+    request(workflow(key) + '/steps/' + path(stepId) + '/program?param=' + encodeURIComponent(param)),
   open: key => request(workflow(key)),
   create: (key, application) => request('/workflows', application ? { key, application } : { key }),
   update: (key, draft, version) => request(workflow(key) + '/draft', { draft, version }),

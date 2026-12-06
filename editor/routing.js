@@ -1,7 +1,7 @@
 export const stepSize = { width: 196, height: 94 }
 const clearance = 13
 const lead = 24
-const laneWidth = 16
+const laneWidth = 38
 
 function crosses(a, b, box) {
   const [x1, x2] = a.x < b.x ? [a.x, b.x] : [b.x, a.x]
@@ -36,11 +36,15 @@ export function transitionRoute(source, target, geometry, { index = 0, count = 1
     left: node.x - clearance, right: node.x + node.width + clearance,
     top: node.y - clearance, bottom: node.y + node.height + clearance,
   }))
-  const lane = (index - (count - 1) / 2) * laneWidth
+  const centered = index - (count - 1) / 2
+  const lane = centered * laneWidth
   const gap = target.x - source.x
-  const terminalLead = !loop && count === 1 && gap > 0 ? Math.min(lead, gap / 2) : lead + index * 5
-  const out = { x: source.x + terminalLead, y: source.y }
-  const into = { x: target.x - terminalLead, y: target.y }
+  const baseLead = !loop && gap > 0
+    ? Math.min(lead, count === 1 ? gap / 2 : gap / 3)
+    : lead
+  const xShift = count > 1 ? centered * 10 : 0
+  const out = { x: source.x + Math.max(12, baseLead - xShift), y: source.y }
+  const into = { x: target.x - Math.max(12, baseLead + xShift), y: target.y }
   const top = Math.min(source.y, target.y, ...boxes.map(box => box.top))
   const bottom = Math.max(source.y, target.y, ...boxes.map(box => box.bottom))
   const center = (out.x + into.x) / 2
@@ -72,8 +76,11 @@ export function transitionRoute(source, target, geometry, { index = 0, count = 1
   const points = [source, ...best, target]
   const runs = straightRuns(points)
   const longest = runs.reduce((a, b) => a.length >= b.length ? a : b)
+  const midX = (longest.a.x + longest.b.x) / 2
+  const midY = (longest.a.y + longest.b.y) / 2
   return {
     path: 'M ' + source.x + ',' + source.y + runs.map(({ b }) => ' L ' + b.x + ',' + b.y).join(''),
-    label: { x: (longest.a.x + longest.b.x) / 2, y: (longest.a.y + longest.b.y) / 2 - 7 },
+    label: { x: midX, y: midY - 7 },
+    pill: { x: midX, y: midY },
   }
 }

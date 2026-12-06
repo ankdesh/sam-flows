@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { BaseEdge, ConnectionLineType, Controls, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react'
+import { BaseEdge, ConnectionLineType, Controls, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react'
+import { EdgeToolbar } from './EdgeToolbar.jsx'
 import { ExecutionPanel } from './ExecutionPanel.jsx'
-import { backEdges, edgeId, edgeKey, humanize, stepAt, stepKey, stepLabel } from './graph-model.js'
+import { backEdges, edgeId, edgeKey, humanize, stepAt, stepKey, stepLabel, transitionPill } from './graph-model.js'
 import { stepSize, transitionRoute } from './routing.js'
 import { StepPopup } from './StepPopup.jsx'
 
@@ -90,16 +91,63 @@ function StepNode({ id, data, selected }) {
 }
 
 function OrthogonalTransition({ id, selected, sourceX, sourceY, targetX, targetY, data, markerEnd }) {
+  const ctx = useContext(CanvasStepContext)
+  const [hovered, setHovered] = useState(false)
+  const leaveTimer = useRef(null)
+  useEffect(() => () => { if (leaveTimer.current) window.clearTimeout(leaveTimer.current) }, [])
+  const enter = () => {
+    if (leaveTimer.current) {
+      window.clearTimeout(leaveTimer.current)
+      leaveTimer.current = null
+    }
+    setHovered(true)
+  }
+  const leave = () => {
+    if (leaveTimer.current) window.clearTimeout(leaveTimer.current)
+    leaveTimer.current = window.setTimeout(() => setHovered(false), 80)
+  }
   const route = transitionRoute({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, data.geometry, {
     index: data.parallelIndex, count: data.parallelCount, loop: data.loop, returnLane: data.returnLane,
   })
   const className = ['transition-path', selected && 'selected', data.problem && 'invalid', data.loop && 'back-edge'].filter(Boolean).join(' ')
-  return <g>
-    <BaseEdge id={id} path={route.path} markerEnd={markerEnd} className={className} interactionWidth={16} />
-    {(data.label || data.problem) && <text x={route.label.x} y={route.label.y} className="edge-label" textAnchor="middle">
-      {data.problem ? 'Needs input' : data.label}
-    </text>}
-  </g>
+  const toolbarVisible = hovered || selected
+  const pillPoint = route.pill ?? route.label
+  return <>
+    <g onMouseEnter={enter} onMouseLeave={leave}>
+      <BaseEdge id={id} path={route.path} markerEnd={markerEnd} className={className} interactionWidth={16} />
+      <path d={route.path} fill="none" stroke="transparent" strokeWidth={18} className="edge-hit-area" />
+    </g>
+    {(data.pill || toolbarVisible) && <EdgeLabelRenderer>
+      <div
+        className={`edge-overlay nopan nodrag${toolbarVisible ? ' is-active' : ''}`}
+        style={{
+          position: 'absolute',
+          transform: `translate(-50%, -50%) translate(${pillPoint.x}px, ${pillPoint.y}px)`,
+          pointerEvents: 'all',
+        }}
+        onMouseEnter={enter}
+        onMouseLeave={leave}
+      >
+        <EdgeToolbar
+          edgeId={id}
+          visible={toolbarVisible}
+          onInsert={ctx?.onInsertEdge}
+          onDelete={ctx?.onDeleteEdge}
+        />
+        {data.pill && <button
+          type="button"
+          className={`edge-pill edge-pill--${data.pill.tone}${selected ? ' is-selected' : ''}`}
+          onClick={event => {
+            event.stopPropagation()
+            ctx?.onSelectEdge?.(id)
+          }}
+        >
+          <span className="edge-pill__icon" aria-hidden="true">{data.pill.icon}</span>
+          <span>{data.pill.text}</span>
+        </button>}
+      </div>
+    </EdgeLabelRenderer>}
+  </>
 }
 
 const nodeTypes = { step: StepNode }
@@ -129,8 +177,8 @@ export function ContextMenu({ menu, items, close, select }) {
 }
 
 export default function Canvas({ draft, saved, catalog, diagnostics, selected, select, selection, setSelection, onConnect,
-  onReconnect, onPlace, onMove, change, errors, fitRequest, focusRequest, keyboard, menu, setMenu, menuItems, snap, theme,
-  stepStatuses = {}, stepExecutionCounts = {}, proposalDiff = {}, popupStepId, onOpenPopup, onClosePopup, onInspectDetails,
+  onReconnect, onPlace, onMove, onInsertEdge, onDeleteEdge, change, errors, fitRequest, focusRequest, keyboard, menu, setMenu, menuItems, snap, theme,
+  stepStatuses = {}, stepExecutionCounts = {}, proposalDiff = {}, popupStepId, onOpenPopup, onClosePopup, onInspectDetails, onOpenStepDetails,
   runner, onInspectRun, onFocusDiagnostic }) {
   const surface = useRef(null)
   const [instance, setInstance] = useState(null)
@@ -153,8 +201,7 @@ export default function Canvas({ draft, saved, catalog, diagnostics, selected, s
       ariaLabel: `Transition ${stepLabel(draft, step.id)} to ${stepLabel(draft, route.to)}, route ${index + 1}${problem ? ', needs input' : ''}`,
       markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15, color: problem ? problemWireColor : wireColor },
       data: { geometry, problem, returnLane, loop: loops.has(id), parallelIndex: siblings.indexOf(index), parallelCount: siblings.length,
-        label: loops.has(id) ? 'Loop' : route.each !== undefined ? 'Fan-out' : route.otherwise ? 'Otherwise' :
-          route.when ? String(route.when.equals) : route.joinKey ? 'Join' : '' } }
+        pill: transitionPill(route, { isLoop: loops.has(id), hasProblem: problem }) } }
   })).filter(edge => stepAt(draft, edge.target))
   const nodes = draft.workflow.workflow.map(step => {
     const operation = catalog.operations.find(item => item.id === step.operation)
@@ -179,12 +226,19 @@ export default function Canvas({ draft, saved, catalog, diagnostics, selected, s
     errors,
     onClosePopup,
     onInspectDetails,
-  }), [draft, catalog, change, errors, onClosePopup, onInspectDetails])
+    onInsertEdge,
+    onDeleteEdge,
+    onSelectEdge: id => {
+      setMenu(null)
+      onClosePopup?.()
+      select(edgeKey(id))
+    },
+  }), [draft, catalog, change, errors, onClosePopup, onInspectDetails, onInsertEdge, onDeleteEdge, select, setMenu])
   // Fit only on initial open and when requested by the operator.
   useEffect(() => {
     if (!instance) return
     setMoving({})
-    const frame = requestAnimationFrame(() => instance.fitView({ padding: 0.19, maxZoom: 1.08 }))
+    const frame = requestAnimationFrame(() => instance.fitView({ padding: 0.12, maxZoom: 1.0 }))
     return () => cancelAnimationFrame(frame)
   }, [fitRequest, instance])
   useEffect(() => {
@@ -217,6 +271,15 @@ export default function Canvas({ draft, saved, catalog, diagnostics, selected, s
           const target = focused ? (focused.classList.contains('react-flow__node') ?
             stepKey(focused.dataset.id) : edgeKey(focused.dataset.id)) : selected
           openMenu(event, target)
+        } else if (event.key === 'Enter' && !event.target.closest('button, .step-popup')) {
+          const focused = event.target.closest('.react-flow__node[data-id]')
+          if (focused) {
+            event.preventDefault()
+            setMenu(null)
+            onClosePopup?.()
+            select(stepKey(focused.dataset.id))
+            onOpenStepDetails?.(focused.dataset.id)
+          }
         } else keyboard(event)
       }}>
       <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setInstance}
@@ -254,6 +317,14 @@ export default function Canvas({ draft, saved, catalog, diagnostics, selected, s
           select(stepKey(node.id), multi)
           if (multi) onClosePopup?.()
           else onOpenPopup?.(node.id)
+        }}
+        onNodeDoubleClick={(event, node) => {
+          if (event.target.closest('.step-popup, .react-flow__handle')) return
+          event.preventDefault()
+          setMenu(null)
+          onClosePopup?.()
+          select(stepKey(node.id))
+          onOpenStepDetails?.(node.id)
         }}
         onEdgeClick={(_, edge) => { setMenu(null); onClosePopup?.(); select(edgeKey(edge.id)) }}
         onPaneClick={() => { setMenu(null); onClosePopup?.(); select(null) }}

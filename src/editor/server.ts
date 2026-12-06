@@ -80,10 +80,14 @@ export function createEditorServer(options: { workspace?: string; state?: string
     const get = method === 'GET'
     const post = method === 'POST'
     let result: unknown
-    if (domain === 'catalog' && get) {
-      const application = url.searchParams.get('application') ?? undefined
+    if (domain === 'catalog' && !key && get) {
+      const application = url.searchParams.get('application') || undefined
       const hierarchy = drafts.catalogHierarchy()
       result = application === undefined ? hierarchy : { ...drafts.contracts(application), hierarchy: hierarchy.hierarchy }
+    }
+    else if (domain === 'catalog' && key === 'operations' && action && path.length === 3 && get) {
+      const application = url.searchParams.get('application') || undefined
+      result = drafts.operationDetails(action, application)
     }
     else if (domain === 'workflows' && !key && get) result = drafts.keys()
     else if (domain === 'workflows' && !key && post) {
@@ -101,6 +105,9 @@ export function createEditorServer(options: { workspace?: string; state?: string
       else if (action === 'diagnostics' && get) {
         const draft = drafts.get(key)
         result = graphDiagnostics(draft.workflow, drafts.contracts(draft.workflow.application).operations, draft.review)
+      }
+      else if (action === 'steps' && id && path[4] === 'program' && path.length === 5 && get) {
+        result = drafts.stepProgram(key, id, url.searchParams.get('param') ?? '')
       } else if (action === 'resolve' && post) result = await runner.resolve(key, string(data.revision), record(data.values), record(data.context))
       else if (action === 'run' && post) result = runner.start(key, string(data.revision), record(data.inputs))
       else if (action === 'assistant' && post) result = proposals.grant(key)

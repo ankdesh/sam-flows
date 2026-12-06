@@ -88,14 +88,14 @@ export function SchemaFields({ schema, values, update, errors, prefix }) {
     }} />)
 }
 
-function mapPointers(schema, prefix = '') {
+export function mapPointers(schema, prefix = '') {
   return Object.entries(schema?.properties ?? {}).flatMap(([key, child]) => {
     const path = prefix + '/' + key.replaceAll('~', '~0').replaceAll('/', '~1')
     return [path, ...mapPointers(child, path)]
   })
 }
 
-function BindingFields({ name, binding, choices, schema, sources, update, errors, prefix, required }) {
+export function BindingFields({ name, binding, choices, schema, sources, update, errors, prefix, required }) {
   const source = Object.keys(binding ?? {})[0] ?? ''
   const bindingValue = binding?.[source]
   return <div className="binding">
@@ -116,13 +116,13 @@ function BindingFields({ name, binding, choices, schema, sources, update, errors
   </div>
 }
 
-function Contract({ schema }) {
+export function Contract({ schema }) {
   return Object.keys(schema?.properties ?? {}).length ? <dl className="contract">{Object.entries(schema.properties).map(([key, value]) =>
     <div key={key}><dt>{key}</dt><dd>{value.type ?? value.enum?.join(' | ') ?? 'JSON'}{schema.required?.includes(key) ? ' · required' : ''}</dd></div>
   )}</dl> : <p className="muted">No fields declared.</p>
 }
 
-function Derived({ step, kind, contract, change, errors }) {
+export function Derived({ step, kind, contract, change, errors }) {
   const keys = Object.keys(contract?.derivedParameters.properties ?? {})
   if (!keys.length) return null
   return <details className="panel-group" open={Object.keys(step.derivedParameters ?? {}).length > 0}>
@@ -216,10 +216,12 @@ export function StepInspector({ draft, selected, catalog, change, errors, select
   </div>
 }
 
-export function TransitionInspector({ draft, selected, catalog, change, errors, diagnostics, review }) {
+/** Reusable transition condition, fan-out, join key, and destination data-link editor. */
+export function TransitionFields({ draft, edgeId: selected, catalog, change, errors, diagnostics = [], review, showHeader = true }) {
   const route = transitionAt(draft, selected)
   const [source] = edgeParts(selected)
   const from = stepAt(draft, source)
+  if (!route || !from) return null
   const to = stepAt(draft, route.to)
   const sourceContract = catalog.operations.find(operation => operation.id === from.operation)
   const destination = catalog.operations.find(operation => operation.id === to?.operation)
@@ -248,7 +250,7 @@ export function TransitionInspector({ draft, selected, catalog, change, errors, 
   const keys = [...new Set([...Object.keys(inputs.properties ?? {}), ...Object.keys(route.inputs)])]
     .filter(key => !to?.join || to.join.required.includes(key) || has(route.inputs, key))
   return <div className="stack">
-    <header><p className="kicker">Transition</p><h2>{stepLabel(draft, source)} → {stepLabel(draft, route.to)}</h2></header>
+    {showHeader && <header><p className="kicker">Transition</p><h2>{stepLabel(draft, source)} → {stepLabel(draft, route.to)}</h2></header>}
     {diagnostics.filter(item => item.target === selected).map(item => <p key={item.message} className="error">{item.message}</p>)}
     <label className="field"><span>Condition</span><select value={mode} onChange={event => setCondition(event.target.value)}>
       <option value="always">Always</option><option value="equals">Output equals</option><option value="otherwise">Otherwise</option>
@@ -283,8 +285,20 @@ export function TransitionInspector({ draft, selected, catalog, change, errors, 
         <Field name="Bindings (JSON)" field={prefix + '/bindings'} value={route.inputs}
           change={value => update('inputs', value)} errors={errors} /></details>}
     </section>
-    {review && <button className="primary" onClick={review}>Mark bindings reviewed</button>}
+    {review && <button type="button" className="primary" onClick={review}>Mark bindings reviewed</button>}
   </div>
+}
+
+export function TransitionInspector({ draft, selected, catalog, change, errors, diagnostics, review }) {
+  return <TransitionFields
+    draft={draft}
+    edgeId={selected}
+    catalog={catalog}
+    change={change}
+    errors={errors}
+    diagnostics={diagnostics}
+    review={review}
+  />
 }
 
 export function WorkflowSettings({ draft, change, errors, applications = [], catalog }) {
